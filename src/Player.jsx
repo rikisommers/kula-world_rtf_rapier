@@ -1,895 +1,379 @@
 import * as THREE from "three";
-import { useRapier, RigidBody } from "@react-three/rapier"; // Correct import for Quat and Euler
+import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
-import { useKeyboardControls, PivotControls, useGLTF } from "@react-three/drei";
-import { useEffect, useCallback, useRef, useState, useMemo } from "react";
-import useGame from "./stores/useGame.jsx";
+import { useKeyboardControls, useGLTF } from "@react-three/drei";
+import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
-import { useThree } from "@react-three/fiber";
+import useGame from "./stores/useGame.jsx";
+import { useAudioControls } from "./Audio.jsx";
 
-import {
-  PerspectiveCamera,
-  Euler,
-  Quaternion,
-  Spherical,
-  Vector3,
-} from "three";
+// Kula-style movement: the ball lives on an integer grid. Its centre sits one
+// unit "above" the block it stands on, where "above" is the ball's own up axis,
+// not world Y. All motion is tweened; gravity is simply "-up" of the group.
 
-import { useControls } from "leva";
-import { useAudioControls} from './Audio.jsx'
-const directionMap = {
-  0: "forward",
-  1: "left",
-  2: "back",
-  3: "right",
+const BALL_RADIUS = 0.5;
+const STEP_TIME = 0.22; // roll one tile
+const EDGE_TIME = 0.4; // half step + 90° swing round the edge + half step
+const TURN_TIME = 0.2;
+const CLIMB_TIME = 0.25; // tip up onto a wall ahead
+const JUMP_TIME = 0.5;
+const JUMP_HEIGHT = 1;
+const JUMP_TILES = 2;
+const MAX_FALL_TILES = 12;
+const START_POSITION = new THREE.Vector3(0, 0, 0);
+const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
+
+const gridKey = (v) =>
+  `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.z)}`;
+
+// The ball's local axes in world space, snapped to whole numbers
+const axesOf = (q) => ({
+  fwd: new THREE.Vector3(0, 0, -1).applyQuaternion(q).round(),
+  up: new THREE.Vector3(0, 1, 0).applyQuaternion(q).round(),
+  right: new THREE.Vector3(1, 0, 0).applyQuaternion(q).round(),
+});
+
+// Remove float drift after every move: exact grid position, exact 90° rotation
+const snapToGrid = (obj) => {
+  const { fwd, up, right } = axesOf(obj.quaternion);
+  obj.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(right, up, fwd.negate())
+  );
+  obj.position.round();
 };
 
-const easingOptions = { easeIn: 0.05, easeOut: 0.05 };
+const _worldPos = new THREE.Vector3();
+const _worldQuat = new THREE.Quaternion();
+const _camUp = new THREE.Vector3();
 
-export default function Player({ blocks, positions, objects }) {
-
-  const {
-    playStart,
-    playJump,
-    playMove,
-    playEnd,
-    playPop,
-    playLand,
-    playCoin,
-    playFood,
-    playFall,
-  } = useAudioControls();
-
-
+export default function Player({ positions }) {
+  const { playJump, playLand, playFall } = useAudioControls();
   const start = useGame((state) => state.start);
   const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
 
-
-  const [blockPositions, setBlockPositions] = useState(0);
-  const gravityDirection = useGame((state) => state.gravityDirection);
-  const setGravityDirection = useGame((state) => state.setGravityDirection);
-  const setCameraDirection = useGame((state) => state.setCameraDirection);
-  const objp = useGame((state) => state.objectPositions);
-  const [isMoving, setIsMoving] = useState(false);
-  const [isJumping, setIsJumping] = useState(false);
-
-  const [rotationSpeed, setRotationSpeed] = useState(0);
-
-  // console.log('___________-__-_-_',objp)
-  //console.log(blocks, positions, objects)
-
-  const ball = useGLTF("./ball2.glb");
-
-  //console.log(ball);
-
-  const MovementState = {
-    IDLE: "idle",
-    FORWARD: "forward",
-    BACKWARD: "backward",
-    MOVE_LEFT: "move_left",
-    MOVE_RIGHT: "move_right",
-  };
-
-  const [movementState, setMovementState] = useState(MovementState.IDLE);
-  const [camPosition, setCamPosition] = useState(new THREE.Vector3(10, 10, 10));
-  const [bodyPosition, setBodyPosition] = useState(new THREE.Vector3(0, 0, 0));
-  const [playerPosition, setPlayerPosition] = useState(
-    new THREE.Vector3(0, 0, 0)
-  );
-
-  const [cameraStateIndex, setCameraStateIndex] = useState(0);
-  const [livePlayerDirection, setLivePlayerDirection] = useState(
-    new THREE.Vector3(0, 0, -1)
-  );
-  var lpd = new THREE.Vector3(0, 0, -1);
-
-  //set cam back
-
-  const [hasHitWall, setHasHitWall] = useState(false);
-  const [hasHitEdge, setHasHitEdge] = useState(false);
-  const [isPlayerMoving, setIsPlayerMoving] = useState(false);
-  const [isMovingForward, setIsMovingForward] = useState(false);
-
-
+  const ballModel = useGLTF("./ball2.glb");
   const [subscribeKeys, getKeys] = useKeyboardControls();
-  const [isKeyPressed, setIsKeyPressed] = useState(false);
 
-  const { rapier, world } = useRapier();
-  const body = useRef();
-  const player = useRef();
-  const cameraRef = useRef();
   const group = useRef();
+  const body = useRef();
+  const ball = useRef();
 
-  const deltaTime = 1 / 60; // Assuming 60 FPS, adjust if needed
+  const busy = useRef(false); // a move is playing; input is queued
+  const queued = useRef(null); // one buffered action (turn / jump)
+  const timeline = useRef(null);
+  const idleTween = useRef(null);
+  const lastPosition = useRef(START_POSITION.clone());
 
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-
+  // ---------------------------------------------------------------- level grid
+  // "x,y,z" -> block type. Exact lookups instead of raycasts.
+  const blocks = useRef(new Map());
   useEffect(() => {
-    if (movementState === MovementState.FORWARD) {
-      setHasHitWall(false);
-    }
-  }, [movementState]);
-
-  useEffect(() => {
-    // Access positions array here and do something with it
-    // Array to store merged Vector3 values
-    const mergedPositions = [];
-    // Loop through positions and merge into a single array
-    positions.forEach((position) => {
-      const vector3 = new THREE.Vector3(position[0], position[1], position[2]);
-      mergedPositions.push(vector3);
-    });
-
-    setBlockPositions(mergedPositions);
-
-    // if (player.current) {
-    //   player.current.rotateY(0, Math.PI / 2, 0);
-    // }
-    
+    const map = new Map();
+    positions.forEach(([x, y, z, type]) => map.set(gridKey({ x, y, z }), type));
+    blocks.current = map;
   }, [positions]);
 
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-
-
-
-
-  const [rotationTarget, setRotationTarget] = useState(null);
-
-
-
-
-
-
-
-
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-
-
-
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-
-  useEffect(() => {
-    const unsubscribeReset = useGame.subscribe(
-      (state) => state.phase,
-      (value) => {
-        if ((value === "ready") | "ended") reset();
-      }
-    );
-
-    const unsubscribeAny = subscribeKeys(() => {
-      start();
-    });
-
-    const unsubscribeBack = subscribeKeys(
-      (state) => state.backward,
-      (value) => {
-        if (value) {
-          turnPlayerDown();
-          setIsMoving(true);
-          //setMovementState(MovementState.BACKWARD);
-        } else {
-          setIsMoving(false);
-        }
-      }
-    );
-
-    const unsubscribeForward = subscribeKeys(
-      (state) => state.forward,
-      (value) => {
-        if (value) {
-          //          turnPlayerUp();
-          setPlayerMove();
-          setIsMoving(true);
-
-          setMovementState(MovementState.FORWARD);
-          //console.log("direction:", livePlayerDirection);
-        } else {
-          //setIsMoving(false);
-        }
-      }
-    );
-
-    const unsubscribeLeft = subscribeKeys(
-      (state) => state.leftward,
-      (value) => {
-        if (value) {
-          turnPlayerLeft();
-          setIsMoving(true);
-        } else {
-          setIsMoving(false);
-        }
-      }
-    );
-
-    const unsubscribeRight = subscribeKeys(
-      (state) => state.rightward,
-      (value) => {
-        if (value) {
-          turnPlayerRight();
-          setIsMoving(true);
-        } else {
-          setIsMoving(true);
-        }
-      }
-    );
-
-    const unsubscribeJump = subscribeKeys(
-      (state) => state.jump,
-      (value) => {
-        if (value) {
-           jump();
-        }
-      }
-    );
-    return () => {
-      unsubscribeJump();
-      unsubscribeForward();
-      unsubscribeBack();
-      unsubscribeLeft();
-      unsubscribeRight();
-      unsubscribeAny();
-      unsubscribeReset();
-    };
-  }, []);
-
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-  //------------------------------------------------------------------------------------------------------------------
-
-  // Call this function wherever you want to check for collisions below the player
-
-  const raycasterForward = new THREE.Raycaster();
-  const raycasterDown = new THREE.Raycaster();
-  const raycasterCam = new THREE.Raycaster();
-  const arrowHelperForward = useRef();
-  const arrowHelperDown = useRef();
-  raycasterDown.far = 5; // Set the far property to an appropriate value
-  raycasterForward.far = 1; // Set the far property to an appropriate value
-
-  useEffect(() => {
-    if (group.current) {
-      // Define and add arrow helpers
-      const fdir = new THREE.Vector3(0, 0, -1).normalize();
-      const origin = new THREE.Vector3(0, 0, 0);
-      const length = 3;
-      const hex = "hotpink";
-
-      arrowHelperForward.current = new THREE.ArrowHelper(
-        fdir,
-        origin,
-        length,
-        hex
-      );
-      group.current.add(arrowHelperForward.current);
-
-      const ddir = new THREE.Vector3(0, -1, 0)
-        .applyQuaternion(group.current.quaternion)
-        .normalize();
-      const hex2 = "yellow";
-
-      arrowHelperDown.current = new THREE.ArrowHelper(
-        ddir,
-        origin,
-        length,
-        hex2
-      );
-      group.current.add(arrowHelperDown.current);
-    }
-
-    // Add downward movement check after the initial setup
-  }, []);
-
-  const updateGroupRaycasters = () => {
-    if (group.current) {
-      // Update forward raycaster
-      const forward = new THREE.Vector3(0, 0, -1)
-        .applyQuaternion(group.current.quaternion)
-        .normalize();
-      const position = group.current.position.clone();
-      const offset = new THREE.Vector3(0, 0, 0); // Adjust offset if necessary
-
-      raycasterForward.set(position.add(offset), forward);
-
-      // Update downward raycaster
-      const downward = new THREE.Vector3(0, -1, 0)
-        .applyQuaternion(group.current.quaternion)
-        .normalize();
-      raycasterDown.set(position.add(offset), downward);
-
-    }
-  };
-
-
-  const checkEdges = () => {
-    const intersects = raycasterDown.intersectObjects(objp, true);
-    return intersects.length === 0;
-  };
-
-
-  const hightlightObjects = () => {
-    const intersectsDown = raycasterDown.intersectObjects(objp, true);
-
-
-  //   const dir = group.current.position
-  //   .clone()
-  //   .sub(camera.position)
-  //   .normalize()
-  
-  // raycasterCam.set(camera.position, dir)
-  // const intersectsCam = raycasterCam.intersectObject(cube)
-  
-  // if (intersectsCam.length > 0) {
-  //   intersectsDown.forEach((intersection, index) => {
-  //     const closestIntersection = intersectsDown[0];
-  //     const object = closestIntersection.object;
-
-  //     object.material.opacity = 0.2;
-
-  //     // Optionally, set a timeout to revert the material back after a certain time
-  //   });
-  // }
-
-
-    if (intersectsDown.length > 0) {
-      intersectsDown.forEach((intersection, index) => {
-        const closestIntersection = intersectsDown[0];
-        const object = closestIntersection.object;
-
-      //  console.log(object)
-        if(object.type === 'end'){
-          end();
-        }
-        // const { object, faceIndex } = intersection;
-        const originalMaterial = object.material;
-        const highlightedMaterial = new THREE.MeshBasicMaterial({
-          color: "blue",
-        });
-        object.material = highlightedMaterial;
-
-        // Optionally, set a timeout to revert the material back after a certain time
-      });
-
-      // // Get the first intersection
-      // const intersection = intersectsDown[0];
-      // const intersectionPoint = intersection.point; // The point of intersection
-
-      // // Adjust the intersection point by the player's height
-      // const playerHeight = player.current.scale.y;
-      // const adjustedY = intersectionPoint.y + playerHeight / 2;
-
-      // // Output the intersection details
-      // console.log("Intersection Point:", intersectionPoint);
-      // console.log("Adjusted Player Y Position:", adjustedY);
-
-      // Set the target position for smooth movement
-    }
-  };
-
-  // Do this instead -- console.log( raycaster.ray.origin.distanceTo( intersects[0].point ) );
-
-
-  const moveGroupIfIntersecting = () => {
-    if (group.current) {
-      // Update the raycaster direction to point downwards relative to the group
-      const down = new THREE.Vector3(0, -1, 0).applyQuaternion(
-        group.current.quaternion
-      );
-
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(
-        group.current.quaternion
-      );
-
-      // Normalize the direction vector
-      down.normalize();
-      forward.normalize();
-
-      // Find the maximum absolute component value
-      const maxComponentDown = Math.max(
-        Math.abs(down.x),
-        Math.abs(down.y),
-        Math.abs(down.z),
-      );
-      const maxComponentForward = Math.max(
-        Math.abs(forward.x),
-        Math.abs(forward.y),
-        Math.abs(forward.z),
-      );
-      // If the maximum component is greater than 1, scale the vector down
-      if (maxComponentDown > 1) {
-        down.divideScalar(maxComponentDown);
-      }
-      if (maxComponentForward > 1) {
-        down.divideScalar(maxComponentForward);
-      }
-      //console.log('Clamped down direction:', down);
-
-      const position = group.current.position.clone();
-
-      // Set the raycaster to start from the group's current position and point downwards
-      raycasterDown.set(position, down);
-      raycasterForward.set(position, forward);
-
-      // Check for intersections with objects
-      const intersectsDown = raycasterDown.intersectObjects(objp, true);
-      const intersectsForward = raycasterForward.intersectObjects(objp, true);
-
-      if (intersectsDown.length > 0) {
-        setHasHitEdge(false)
-        setRotationComplete(false);
-
-        const closestIntersection = intersectsDown[0]; // Get the first (closest) intersection
-        const intersectionPoint = closestIntersection.point; // The point of intersection
-
-        // Move the group to the intersection point
-        const dist =
-          raycasterDown.ray.origin.distanceTo(intersectionPoint) -
-          player.current.scale.y / 2;
-        const movementVector = down.clone().multiplyScalar(dist);
-
-        // Update the group's position
-       if(!isJumping){
-        group.current.position.add(movementVector);
-       }
-        //console.log("ray down:", raycasterDown.ray.direction);
-        //console.log("group down:", down);
-        //console.log("dist:", dist);
-      } else {
-        //console.log("No object below the group.");
-        turnPlayerDown();
-        setHasHitEdge(true)
-      }
-
-      // if (intersectsForward.length > 0) {
-
-      //   turnPlayerUp();
-      //   setHasHitWall(true)
-
-      //   console.log("ray forward:", raycasterForward.ray.direction);
-      //   //console.log("group down:", down);
-      //   //console.log("dist:", dist);
-    
-      // }else{
-      //   setRotationComplete(false);
-
-      // }
-
-    }
-  };
-
-
-
-  // Function to lerp between two positions
-  function lerp(start, end, alpha) {
-    return start + (end - start) * alpha;
-  }
-
-
-
-
-
-
-  const updateCamera = (state) => {
-    const playerPosition = group.current?.position;
-
-    // Update player's position and rotation
-    const newPosition = new THREE.Vector3();
-    group.current.getWorldPosition(newPosition);
-
-    // Update camera position
-    const offset = new THREE.Vector3(0, 1.5, 4); // Offset behind and slightly above the player
-    offset.applyQuaternion(group.current.quaternion);
-    const cameraPosition = newPosition.clone().add(offset);
-    state.camera.position.copy(cameraPosition);
-
-
-    // Update camera orientation
-    const lookAtPosition = playerPosition.clone();
-    state.camera.lookAt(lookAtPosition);
-
-    // Set camera up direction to match group's up direction
-    const groupUpDirection = new THREE.Vector3(0, 1, 0);
-    groupUpDirection.applyQuaternion(group.current.quaternion);
-    state.camera.up.copy(groupUpDirection);
-    
-  };
-
-
-
-
-
-
-  const setPlayerMove = useCallback(() => {
-    const moveDirection = new THREE.Vector3(0, 0, -1);
-    moveDirection.applyQuaternion(group.current.quaternion).normalize();
-
-    const moveSpeed = 0.15;
-    group.current.position.add(moveDirection.multiplyScalar(moveSpeed));
-  }, []);
-
-  const [previousPosition, setPreviousPosition] = useState(new THREE.Vector3());
-
-
-
-
-  const [rotationComplete, setRotationComplete] = useState(false);
-
-
-
-  const turnPlayerDown = () => {
-    setIsMoving(false)
-      if(!rotationComplete){
-        
-        // group.current.rotateX(-Math.PI / 2);
-        // group.current.quaternion.normalize();
-        // group.current.up.set(0, 1, 0);
-
-        const currentRotation = group.current.rotation.x;
-        const targetRotation = currentRotation + Math.PI / 2; // Calculate target rotation
-      
-        gsap.to(group.current.rotation, {
-          x: targetRotation, 
-          duration: 0.3, 
-          ease: 'power1.inOut',
-          onUpdate: () => {
-            // Update camera position based on player's rotation
-            // const offset = new THREE.Vector3(0, 1.5, 4); // Offset behind and slightly above the player
-            // offset.applyQuaternion(group.current.quaternion); // Apply player's quaternion rotation to the offset
-            // const cameraPosition = group.current.position.clone().add(offset); // Calculate camera position
-            // state.camera.position.copy(cameraPosition); // Update camera position
-          },
-          onComplete: () => {
-    
-            //group.current.updateMatrix();
-            // group.current.position.set( 0, 0, 0 );
-            // group.current.rotation.set( 0, 0, 0 );
-            group.current.updateMatrix4();
-            group.current.quaternion.normalize();
-
-            // Optional: Perform any actions after animation completes
-          },
-        });
-        
-        setRotationComplete(true);
-        setHasHitEdge(false);
-      }
-     //playMove();
-      setIsMoving(true)
-
-  };
-
-
-
-  const turnPlayerUp = () => {
-    setIsMoving(false)
-      if(!rotationComplete){
-        
-        // group.current.rotateX(Math.PI / 2);
-        // group.current.quaternion.normalize();
-        // group.current.up.set(0, 1, 0);
-        const currentRotation = group.current.rotation.x;
-        const targetRotation = currentRotation + Math.PI / 2; // Calculate target rotation
-      
-        gsap.to(group.current.rotation, {
-          x: targetRotation, 
-          duration: 0.3, 
-          ease: 'power1.inOut',
-          onUpdate: () => {
-            // Update camera position based on player's rotation
-            // const offset = new THREE.Vector3(0, 1.5, 4); // Offset behind and slightly above the player
-            // offset.applyQuaternion(group.current.quaternion); // Apply player's quaternion rotation to the offset
-            // const cameraPosition = group.current.position.clone().add(offset); // Calculate camera position
-            // state.camera.position.copy(cameraPosition); // Update camera position
-          },
-          onComplete: () => {
-    
-            //group.current.updateMatrix();
-            // group.current.position.set( 0, 0, 0 );
-            // group.current.rotation.set( 0, 0, 0 );
-            group.current.updateMatrix4();
-            group.current.quaternion.normalize();
-
-            // Optional: Perform any actions after animation completes
-          },
-        });
-        
-        setRotationComplete(true);
-        setHasHitWall(false);
-      }
-    //  playMove();
-      setIsMoving(true)
-
-  };
-
-
-
-  const turnPlayerLeft = (state) => {
-    const currentRotation = group.current.rotation.y;
-    const targetRotation = currentRotation + Math.PI / 2; // Calculate target rotation
-  
-
-    // group.current.rotateY(Math.PI / 2);
-
-    gsap.to(group.current.rotation, {
-      y: targetRotation, 
-      duration: 0.3, 
-      ease: 'power1.inOut',
-      onUpdate: () => {
-        // Update camera position based on player's rotation
-        // const offset = new THREE.Vector3(0, 1.5, 4); // Offset behind and slightly above the player
-        // offset.applyQuaternion(group.current.quaternion); // Apply player's quaternion rotation to the offset
-        // const cameraPosition = group.current.position.clone().add(offset); // Calculate camera position
-        // state.camera.position.copy(cameraPosition); // Update camera position
-      },
-      onComplete: () => {
-
-        // group.current.updateMatrix();
-        // group.current.position.set( 0, 0, 0 );
-        // group.current.rotation.set( 0, 0, 0 );
-        // group.current.updateMatrix();
-        group.current.updateMatrix4();
-        group.current.quaternion.normalize();
-        // Optional: Perform any actions after animation completes
-      },
-    });
-  
-   
-  };
-
-
-
-const turnPlayerRight = () => {
-  const currentRotation = group.current.rotation.y;
-  const targetRotation =
-    Math.round(currentRotation / (Math.PI / 2)) * (Math.PI / 2) - Math.PI / 2;
-
-  //group.current.rotateY(-(Math.PI / 2));
-
-  gsap.to(group.current.rotation, {
-    y: targetRotation, 
-    duration: 0.3, 
-    ease: 'power1.inOut',
-    onUpdate: () => {
-      // Update camera position based on player's rotation
-      // const offset = new THREE.Vector3(0, 1.5, 4); // Offset behind and slightly above the player
-      // offset.applyQuaternion(group.current.quaternion); // Apply player's quaternion rotation to the offset
-      // const cameraPosition = group.current.position.clone().add(offset); // Calculate camera position
-      // state.camera.position.copy(cameraPosition); // Update camera position
-    },
-    onComplete: () => {
-      // Optional: Perform any actions after animation completes
-      // group.current.updateMatrix();
-      // group.current.position.set( 0, 0, 0 );
-      // group.current.rotation.set( 0, 0, 0 );
-      // group.current.updateMatrix();
-      group.current.updateMatrix4();
-      group.current.quaternion.normalize();
-
-    },
-  });
-
-
-  // playMove();
-
-};
-
-
-
-
-  const jump = useCallback(() => {
-
-    setIsJumping(true);
-    // Remove Rapier dependencies
-    const playerPosition = group.current.position;
-
-    // Use raycasterDown to check distance to ground
-    updateGroupRaycasters();
-    playJump();
-
-    // Use opposite direction of raycasterDown to define up direction
-    const upDirection = raycasterDown.ray.direction.clone().negate();
-
-    // Move group.current up 3x scale.y
-    const targetPosition = playerPosition.clone().add(upDirection.multiplyScalar(1 * player.current.scale.y));
-
-    // Move group.current down to closest intersect over 1 sec
-    const intersectsDown = raycasterDown.intersectObjects(objp, true);
-    const closestIntersection = intersectsDown[0];
-    const intersectionPoint = closestIntersection ? closestIntersection.point : playerPosition;
-    const duration = 0.3; // Duration of movement in seconds
-    
-    gsap.to(group.current.position, { 
-
-
-      x: targetPosition.x, 
-      y: targetPosition.y, 
-      z: targetPosition.z, 
-      duration,
-      ease: "inOut", // Use bounce easing
-      onComplete: () => {
-        
-              // If no intersection, fall back to original position
-              gsap.to(group.current.position, { 
-                  x: group.current.position.x , 
-                  y: playerPosition.y - 1 * player.current.scale.y, 
-                  z: playerPosition.z - 1 * player.current.scale.z, 
-                  duration,
-                  ease: "inOut", // Use bounce easing
-                  onComplete: () => {
-
-                    // gsap.to(group.current.position, { 
-                    //   x: group.current.position.x, 
-                    //   y: playerPosition.y + 1 * player.current.scale.y, 
-                    //   z: playerPosition.z, 
-
-                    // });
-
-                    playLand();
-
-
-                    // Set isMoving back to true after jump is complete
-                    if (getKeys().forward) {
-                      // Set isMoving back to true after jump is complete only if forward key is down
-                      setIsJumping(false);
-                      
-                  }
-                  },
-              });
-          
-  
-
-      } 
-  });
-}, []);
-
-
-
-const gsapRef = useRef(null); // Reference to the GSAP animation instance
-
-
-const idle = useCallback(() => {
-  if (!isMoving) {
-    gsapRef.current = gsap.to(group.current.scale, {
+  const hasBlock = (v) => blocks.current.has(gridKey(v));
+  const blockType = (v) => blocks.current.get(gridKey(v));
+
+  // ---------------------------------------------------------------- idle squash
+  const startIdle = () => {
+    idleTween.current?.kill();
+    idleTween.current = gsap.to(group.current.scale, {
       y: 0.85,
       duration: 0.7,
-      ease: 'power1.inOut',
+      ease: "power1.inOut",
       repeat: -1,
       yoyo: true,
     });
-  }
-}, [isMoving]);
+  };
 
-useEffect(() => {
-  if (!isMoving) {
-    idle();
-  } else if (gsapRef.current) {
-    gsapRef.current.kill(); // Stop the idle animation if player starts moving
-    gsap.to(group.current.scale, { y: 1, duration: 0.5 }); // Reset scale to 100%
-  }
-}, [isMoving, idle]);
+  const stopIdle = () => {
+    idleTween.current?.kill();
+    idleTween.current = null;
+    gsap.to(group.current.scale, { y: 1, duration: 0.15 });
+  };
 
+  // ---------------------------------------------------------------- action lifecycle
+  const finish = () => {
+    const g = group.current;
+    snapToGrid(g);
+    busy.current = false;
+    timeline.current = null;
 
+    const { up } = axesOf(g.quaternion);
+    if (blockType(g.position.clone().sub(up)) === "end") end();
 
+    const next = queued.current;
+    queued.current = null;
+    if (next) next();
+    else if (!getKeys().forward) startIdle();
+  };
 
+  const begin = () => {
+    busy.current = true;
+    stopIdle();
+    timeline.current = gsap.timeline({ onComplete: finish });
+    return timeline.current;
+  };
 
+  const reset = () => {
+    timeline.current?.kill();
+    timeline.current = null;
+    queued.current = null;
+    busy.current = false;
+    const g = group.current;
+    if (!g) return;
+    g.position.copy(START_POSITION);
+    g.quaternion.identity();
+    g.scale.set(1, 1, 1);
+    lastPosition.current.copy(START_POSITION);
+    startIdle();
+  };
 
+  // ---------------------------------------------------------------- turning
+  // Rotate about the ball's own up axis (works on floors, walls and ceilings)
+  const turn = (angle) => {
+    if (busy.current) {
+      queued.current = () => turn(angle);
+      return;
+    }
+    const g = group.current;
+    const q0 = g.quaternion.clone();
+    const q1 = new THREE.Quaternion()
+      .setFromAxisAngle(axesOf(q0).up, angle)
+      .multiply(q0);
+    const s = { t: 0 };
+    begin().to(s, {
+      t: 1,
+      duration: TURN_TIME,
+      ease: "power1.inOut",
+      onUpdate: () => g.quaternion.slerpQuaternions(q0, q1, s.t),
+    });
+  };
 
+  // ---------------------------------------------------------------- rolling
+  const stepForward = () => {
+    if (busy.current) return;
+    const g = group.current;
+    const { fwd, up, right } = axesOf(g.quaternion);
+    const pos = g.position.clone().round();
+    const below = pos.clone().sub(up); // the block we stand on
 
-  useFrame((state, delta) => {
-    const { forward, leftward, rightward } = getKeys();
-    const playerPosition = group.current?.position;
+    const tl = begin();
 
-    //console.log('is moving: ',isMoving)
-    //console.log('has hit edge: ',hasHitEdge)
-    // Define variables for rotation speed and easing
-    let rotationSpeed = 0.3; // Base rotation speed
-    const maxRotationSpeed = 0.5; // Maximum rotation speed
-    const acceleration = 0.01; // Rate of rotation acceleration
-    const deceleration = 0.02; // Rate of rotation deceleration
-
-    if (forward) {
-
-      // gsap.to(player.current.scale, {
-      //   y: 1,
-      //   duration: 0.5, // Duration of the animation in seconds
-      //   ease: 'power1.inOut', // Easing function for smooth animation
-      // });
-
-
-
-
-      rotationSpeed += acceleration * delta; // Accelerate rotation
-      rotationSpeed = Math.min(rotationSpeed, maxRotationSpeed); // Cap rotation speed
-
-      setPlayerMove();
-      updateGroupRaycasters();
-    //  hightlightObjects();
-      moveGroupIfIntersecting();
-    } else {
-
- 
-
-      // Decrease rotation speed if not moving forward
-      rotationSpeed -= deceleration * delta; // Decelerate rotation
-      rotationSpeed = Math.max(rotationSpeed, 0); // Ensure rotation speed is not negative
+    if (hasBlock(pos.clone().add(fwd))) {
+      // Wall ahead: climb it. The ball already touches the wall's face, so it
+      // stays put and tips back 90° about its right axis: the wall becomes the
+      // new floor (new up = old back) and the old up becomes the new forward.
+      const q0 = g.quaternion.clone();
+      const q1 = new THREE.Quaternion()
+        .setFromAxisAngle(right, Math.PI / 2)
+        .multiply(q0);
+      const s = { t: 0 };
+      tl.to(s, {
+        t: 1,
+        duration: CLIMB_TIME,
+        ease: "power1.inOut",
+        onUpdate: () => g.quaternion.slerpQuaternions(q0, q1, s.t),
+      });
+      return;
     }
 
-
-    // Update camera only if there is movement
-    if (isMoving) {
-
-
-
-    }else{
-
+    if (hasBlock(below.clone().add(fwd))) {
+      // Floor continues: roll exactly one tile
+      const to = pos.clone().add(fwd);
+      tl.to(g.position, { x: to.x, y: to.y, z: to.z, duration: STEP_TIME, ease: "none" });
+      return;
     }
-    updateCamera(state);
 
+    // Edge: half step to the lip, swing 90° round the edge, half step down the
+    // side face. Afterwards the old forward is the new up, so gravity now
+    // pulls into the side of the block.
+    const pivot = below.clone().addScaledVector(fwd, 0.5).addScaledVector(up, 0.5);
+    const atEdge = pivot.clone().addScaledVector(up, BALL_RADIUS);
+    const landing = below.clone().add(fwd);
+    const q0 = g.quaternion.clone();
+    const q1 = new THREE.Quaternion()
+      .setFromAxisAngle(right, -Math.PI / 2)
+      .multiply(q0);
+    const arm = up.clone().multiplyScalar(BALL_RADIUS);
+    const swing = new THREE.Quaternion();
+    const s = { t: 0 };
 
-    // FAKE -- Calculate distance moved
-    if (forward) {
-      player.current.rotation.x -= rotationSpeed;
+    tl.to(g.position, {
+      x: atEdge.x, y: atEdge.y, z: atEdge.z,
+      duration: EDGE_TIME * 0.25,
+      ease: "none",
+    })
+      .to(s, {
+        t: 1,
+        duration: EDGE_TIME * 0.5,
+        ease: "none",
+        onUpdate: () => {
+          swing.setFromAxisAngle(right, (-Math.PI / 2) * s.t);
+          g.position.copy(pivot).add(arm.clone().applyQuaternion(swing));
+          g.quaternion.slerpQuaternions(q0, q1, s.t);
+        },
+      })
+      .to(g.position, {
+        x: landing.x, y: landing.y, z: landing.z,
+        duration: EDGE_TIME * 0.25,
+        ease: "none",
+      });
+  };
+
+  // ---------------------------------------------------------------- jumping / falling
+  // How many tiles the ball drops along -up from `from` before landing,
+  // or null if there is nothing below (fell out of the level).
+  const dropDistance = (from, up) => {
+    for (let k = 0; k <= MAX_FALL_TILES; k++) {
+      if (hasBlock(from.clone().addScaledVector(up, -(k + 1)))) return k;
     }
+    return null;
+  };
+
+  const jump = () => {
+    if (busy.current) {
+      queued.current = jump;
+      return;
+    }
+    const g = group.current;
+    const { fwd, up } = axesOf(g.quaternion);
+    const from = g.position.clone().round();
+
+    // Leap JUMP_TILES forward; if anything is in the arc, hop on the spot
+    let to = from.clone().addScaledVector(fwd, JUMP_TILES);
+    for (let i = 1; i <= JUMP_TILES; i++) {
+      const cell = from.clone().addScaledVector(fwd, i);
+      if (hasBlock(cell) || hasBlock(cell.clone().add(up))) {
+        to = from.clone();
+        break;
+      }
+    }
+
+    const tl = begin();
+    playJump();
+
+    const s = { t: 0 };
+    tl.to(s, {
+      t: 1,
+      duration: JUMP_TIME,
+      ease: "none",
+      onUpdate: () => {
+        g.position
+          .lerpVectors(from, to, s.t)
+          .addScaledVector(up, Math.sin(Math.PI * s.t) * JUMP_HEIGHT);
+      },
+    });
+
+    const drop = dropDistance(to, up);
+    if (drop === null) {
+      // Nothing below: fall out of the world along our own gravity and respawn
+      const gone = to.clone().addScaledVector(up, -MAX_FALL_TILES);
+      tl.call(playFall).to(g.position, {
+        x: gone.x, y: gone.y, z: gone.z,
+        duration: 1,
+        ease: "power2.in",
+      });
+      tl.call(() => {
+        restart();
+        reset();
+      });
+      return;
+    }
+
+    if (drop > 0) {
+      const land = to.clone().addScaledVector(up, -drop);
+      tl.to(g.position, {
+        x: land.x, y: land.y, z: land.z,
+        duration: 0.15 * Math.sqrt(drop),
+        ease: "power2.in",
+      });
+    }
+    tl.call(playLand);
+  };
+
+  // ---------------------------------------------------------------- input
+  useEffect(() => {
+    reset();
+
+    const unsubscribePhase = useGame.subscribe(
+      (state) => state.phase,
+      (phase) => {
+        if (phase === "ready") reset();
+      }
+    );
+
+    const unsubscribeAny = subscribeKeys(() => start());
+
+    const onPress = (selector, action) =>
+      subscribeKeys(selector, (pressed) => {
+        if (pressed) action();
+      });
+
+    const unsubscribers = [
+      onPress((s) => s.leftward, () => turn(Math.PI / 2)),
+      onPress((s) => s.rightward, () => turn(-Math.PI / 2)),
+      onPress((s) => s.backward, () => turn(Math.PI)),
+      onPress((s) => s.jump, jump),
+    ];
+
+    return () => {
+      unsubscribePhase();
+      unsubscribeAny();
+      unsubscribers.forEach((u) => u());
+      timeline.current?.kill();
+      idleTween.current?.kill();
+    };
+  }, []);
+
+  // ---------------------------------------------------------------- per frame
+  useFrame((state) => {
+    const g = group.current;
+    if (!g) return;
+
+    // Holding forward keeps rolling tile after tile
+    if (getKeys().forward && !busy.current) stepForward();
+
+    g.getWorldPosition(_worldPos);
+    g.getWorldQuaternion(_worldQuat);
+
+    // Spin the ball by the distance travelled (skip teleports such as respawn)
+    const moved = _worldPos.distanceTo(lastPosition.current);
+    lastPosition.current.copy(_worldPos);
+    if (moved < 1) ball.current.rotation.x -= moved / BALL_RADIUS;
+
+    // Keep the Rapier collider on the ball
+    body.current?.setNextKinematicTranslation(_worldPos);
+    body.current?.setNextKinematicRotation(_worldQuat);
+
+    // Camera: behind and above in the ball's frame, up = -gravity
+    const offset = CAMERA_OFFSET.clone().applyQuaternion(_worldQuat);
+    state.camera.position.copy(_worldPos).add(offset);
+    state.camera.up.copy(_camUp.set(0, 1, 0).applyQuaternion(_worldQuat));
+    state.camera.lookAt(_worldPos);
   });
-
-  //FIXED -- Calculate distance moved
-  // const currentPosition = group.current.position.clone();
-  // const distanceMoved = currentPosition.distanceTo(previousPosition);
-  // setPreviousPosition(currentPosition);
-
-  // // Calculate rotation angle based on distance moved
-  // const ballRadius = 1; // Adjust this value based on your ball's radius
-  // const rotationAngle = distanceMoved / ballRadius;
-
-  // // Rotate the ball
-  // player.current.rotation.x -= rotationAngle;
-
-
 
   return (
     <>
-  
+      <group ref={group}>
+        <mesh
+          ref={ball}
+          castShadow
+          material={ballModel.scene.children[0].material}
+          rotation={[0, 0, Math.PI / 2]}
+        >
+          <sphereGeometry args={[BALL_RADIUS, 120, 64]} />
+        </mesh>
+      </group>
 
-    <group ref={group}>
-    <RigidBody
-  type="kinematicPosition"
-  ref={body}
-  colliders="cuboid"
-  enabledRotations={[false, true, true]}
-  restitution={1}
-  friction={1}
-  position={[0, 0, 0]}
->
-      <mesh ref={player}>
-        <meshPhongMaterial color="#ff0000" opacity={0.1} transparent  />
-        <boxGeometry />
-      </mesh>
-      <mesh
-        ref={player}
-        scale={player.scale}
-        material={ball.scene.children[0].material}
-        rotation={[0, 0, Math.PI / 2]} // Rotate 90 degrees around the X-axis
-
-      >
-        <sphereGeometry args={[0.5, 120, 64]} />
-      </mesh>
-
-      <perspectiveCamera ref={cameraRef} position={[0, 0, 0]} />
+      {/* Collider lives outside the group and is driven each frame, so Rapier
+          and the visual ball never fight over the transform. */}
+      <RigidBody ref={body} type="kinematicPosition" colliders={false}>
+        <BallCollider args={[BALL_RADIUS]} />
       </RigidBody>
-    </group>
     </>
   );
 }
