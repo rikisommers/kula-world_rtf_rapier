@@ -315,6 +315,9 @@ const { defaultBlock } = useControls("blocks", {
   
 
 
+  const setLevelBlocks = useGame((state) => state.setLevelBlocks);
+  useEffect(() => setLevelBlocks(positions), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <Physics debug={true} gravity={gravityDirection} shadows>
 

@@ -3,9 +3,8 @@ import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
 import { useKeyboardControls, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
-import { useControls } from "leva";
 import { gsap } from "gsap";
-import useGame from "./stores/useGame.jsx";
+import useGame, { playerTracker } from "./stores/useGame.jsx";
 import { useAudioControls } from "./Audio.jsx";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
@@ -59,7 +58,7 @@ const _sample = new THREE.Vector3();
 const _meshPos = new THREE.Vector3();
 
 // TEMP: ball skins baked in Blender (design/blender/kula_assets.blend).
-// Pick one from the "player" folder in the Leva panel.
+// Picked with the HUD player select (Q / E or 1-4).
 const BALL_MODELS = {
   basketball: "./ball-basketball.glb",
   tennis: "./ball-tennis.glb",
@@ -85,9 +84,7 @@ export default function Player({ positions }) {
     sky: useGLTF(BALL_MODELS.sky),
     flower: useGLTF(BALL_MODELS.flower),
   };
-  const { ball: ballChoice } = useControls("player", {
-    ball: { value: "basketball", options: ["original", ...Object.keys(BALL_MODELS)] },
-  });
+  const ballChoice = useGame((state) => state.ball); // picked in the HUD player select
   const ballSkin = useMemo(() => {
     const gltf = ballSkins[ballChoice];
     if (!gltf) return null;
@@ -432,6 +429,11 @@ export default function Player({ positions }) {
 
     g.getWorldPosition(_worldPos);
     g.getWorldQuaternion(_worldQuat);
+
+    // Share position and facing with the HUD map
+    _camUp.set(0, 0, -1).applyQuaternion(_worldQuat);
+    playerTracker.x = _worldPos.x; playerTracker.y = _worldPos.y; playerTracker.z = _worldPos.z;
+    playerTracker.fx = _camUp.x; playerTracker.fz = _camUp.z;
 
     // Spin the ball by the distance travelled (skip teleports such as respawn)
     const moved = _worldPos.distanceTo(lastPosition.current);

@@ -17,7 +17,7 @@ import {
 import { Perf } from "r3f-perf";
 import { Stats, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { useControls } from "leva";
+import { useControls, Leva } from "leva";
 
 // Component to add fog to the scene
 const AddFog = () => {
@@ -35,6 +35,12 @@ const AddFog = () => {
 //   backgroundColor: { value: '#f9beff', label: 'World Background Color' },
 // });
 
+
+// TEMP dev overlay toggle; r3f-perf sits where the HUD's bottom-left panel is
+function DevPerf() {
+  const { perf } = useControls("debug", { perf: { value: false, label: "perf panel" } });
+  return perf ? <Perf position="bottom-left" /> : null;
+}
 
 function MainComponent() {
 
@@ -65,11 +71,13 @@ function MainComponent() {
 
         <Experience />
         <Stats />
-        <Perf position="bottom-left" />
+        <DevPerf />
         <axesHelper args={[1]} />
 
       </Canvas>
       <Interface />
+      {/* Leva sits below the HUD player select */}
+      <Leva collapsed titleBar={{ position: { x: 0, y: 150 } }} />
     </KeyboardControls>
   );
 }

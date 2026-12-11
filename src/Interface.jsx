@@ -1,91 +1,252 @@
-import { useKeyboardControls } from '@react-three/drei'
-import { useEffect, useRef, useState } from 'react'
-import { Canvas, addEffect } from '@react-three/fiber'
-import useGame from './stores/useGame.jsx'
-import * as THREE from "three";
+import { useEffect, useRef, useState } from "react";
+import useGame, { BALLS, playerTracker } from "./stores/useGame.jsx";
+
+const ROUND_SECONDS = 120;
+
+// ------------------------------------------------------------------ panels
+
+function Panel({ label, className = "", children }) {
+  return (
+    <div className={`hud-panel ${className}`}>
+      <span className="hud-corner tl" />
+      <span className="hud-corner br" />
+      {label && <div className="hud-label">{label}</div>}
+      {children}
+    </div>
+  );
+}
+
+const pad = (n, width) => String(n).padStart(width, "0");
+
+function Timer() {
+  const phase = useGame((state) => state.phase);
+  const [left, setLeft] = useState(ROUND_SECONDS);
+
+  useEffect(() => {
+    if (phase === "ready") setLeft(ROUND_SECONDS);
+    if (phase !== "playing") return;
+    const id = setInterval(() => {
+      setLeft((s) => {
+        if (s <= 1) {
+          clearInterval(id);
+          useGame.getState().end();
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [phase]);
+
+  const low = left <= 20 && phase === "playing";
+  return (
+    <Panel label="Time" className={`hud-time ${low ? "low" : ""}`}>
+      <div className="hud-value big">
+        {Math.floor(left / 60)}:{pad(left % 60, 2)}
+      </div>
+      <div className="hud-bar">
+        <div style={{ width: `${(left / ROUND_SECONDS) * 100}%` }} />
+      </div>
+    </Panel>
+  );
+}
+
+// Weapon-select style: small slots for the others, a large slot for the
+// current ball. Q / E cycle, 1-4 pick, or click.
+function PlayerSelect() {
+  const ball = useGame((state) => state.ball);
+  const setBall = useGame((state) => state.setBall);
+  const cycleBall = useGame((state) => state.cycleBall);
+  const [flash, setFlash] = useState(0);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.repeat) return;
+      if (e.code === "KeyQ") cycleBall(-1);
+      else if (e.code === "KeyE") cycleBall(1);
+      else if (/^Digit[1-4]$/.test(e.code)) setBall(BALLS[Number(e.code.slice(5)) - 1]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cycleBall, setBall]);
+
+  useEffect(() => setFlash((f) => f + 1), [ball]);
+
+  return (
+    <Panel label="Player" className="hud-select">
+      <div className="hud-select-row">
+        <div className="hud-slots">
+          {BALLS.map((b, i) => (
+            <button
+              key={b}
+              className={`hud-slot ${b === ball ? "active" : ""}`}
+              onClick={() => setBall(b)}
+              title={b}
+            >
+              <img src={`./hud/ball-${b}.png`} alt={b} draggable={false} />
+              <span className="hud-slot-key">{i + 1}</span>
+            </button>
+          ))}
+        </div>
+        <div className="hud-current" key={flash}>
+          <img src={`./hud/ball-${ball}.png`} alt={ball} draggable={false} />
+        </div>
+      </div>
+      <div className="hud-select-name">
+        <span className="hud-hint">Q</span>
+        {ball}
+        <span className="hud-hint">E</span>
+      </div>
+    </Panel>
+  );
+}
+
+function Secrets() {
+  const found = useGame((state) => state.secretsFound);
+  const total = useGame((state) => state.levelBlocks.filter((b) => b[3] === "secret").length);
+  return (
+    <Panel label="Secrets" className="hud-secrets">
+      <div className="hud-value">
+        {pad(found, 2)}
+        <span className="hud-dim"> / {pad(total, 2)}</span>
+      </div>
+    </Panel>
+  );
+}
+
+function Points() {
+  const points = useGame((state) => state.points);
+  return (
+    <Panel label="Points" className="hud-points">
+      <div className="hud-value big">{pad(points, 6)}</div>
+    </Panel>
+  );
+}
+
+// Generic prize glyphs (placeholders until the real prize items exist)
+const PRIZE_ICONS = [
+  <path key="0" d="M12 2 22 12 12 22 2 12Z" />,
+  <path key="1" d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.2l7.1-.6Z" />,
+  <circle key="2" cx="12" cy="12" r="9" />,
+  <path key="3" d="M12 3 22 20H2Z" />,
+  <path key="4" d="M7 3h10l5 9-5 9H7l-5-9Z" />,
+];
+
+function Prizes() {
+  const prizes = useGame((state) => state.prizes);
+  const keysFound = useGame((state) => state.keysFound);
+  const keysTotal = useGame((state) => state.levelBlocks.filter((b) => b[3] === "key").length);
+  return (
+    <Panel label="Level prizes" className="hud-prizes">
+      <div className="hud-prize-row">
+        {prizes.map((got, i) => (
+          <svg key={i} viewBox="0 0 24 24" className={`hud-prize ${got ? "got" : ""}`}>
+            {PRIZE_ICONS[i % PRIZE_ICONS.length]}
+          </svg>
+        ))}
+      </div>
+      <div className="hud-keys">
+        Keys <b>{keysFound}</b>
+        <span className="hud-dim"> / {keysTotal}</span>
+      </div>
+    </Panel>
+  );
+}
+
+// Top-down map of the level around the player, redrawn every frame.
+function Map() {
+  const canvas = useRef();
+  const blocks = useGame((state) => state.levelBlocks);
+
+  useEffect(() => {
+    const c = canvas.current;
+    const ctx = c.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const size = 132;
+    c.width = c.height = size * dpr;
+    ctx.scale(dpr, dpr);
+    const cell = 9; // px per block
+    let raf;
+
+    const draw = () => {
+      const { x: px, y: py, z: pz, fx, fz } = playerTracker;
+      ctx.clearRect(0, 0, size, size);
+
+      // grid
+      ctx.strokeStyle = "rgba(94, 234, 212, 0.08)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= size; i += cell) {
+        ctx.beginPath(); ctx.moveTo(i + 0.5, 0); ctx.lineTo(i + 0.5, size); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i + 0.5); ctx.lineTo(size, i + 0.5); ctx.stroke();
+      }
+
+      // blocks: brighter when on the player's level
+      for (const [bx, by, bz, type] of blocks) {
+        const sx = size / 2 + (bx - px) * cell;
+        const sy = size / 2 + (bz - pz) * cell;
+        if (sx < -cell || sy < -cell || sx > size + cell || sy > size + cell) continue;
+        const near = Math.abs(by + 1 - py) < 0.5;
+        ctx.fillStyle =
+          type === "key" ? "rgba(251, 146, 60, 0.95)"
+          : type === "end" ? "rgba(250, 204, 21, 0.95)"
+          : near ? "rgba(94, 234, 212, 0.55)" : "rgba(94, 234, 212, 0.16)";
+        ctx.fillRect(sx - cell / 2 + 1, sy - cell / 2 + 1, cell - 2, cell - 2);
+      }
+
+      // player arrow
+      const a = Math.atan2(fz, fx);
+      ctx.save();
+      ctx.translate(size / 2, size / 2);
+      ctx.rotate(a);
+      ctx.fillStyle = "#fb923c";
+      ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, 5); ctx.lineTo(-2, 0); ctx.lineTo(-5, -5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [blocks]);
+
+  return (
+    <Panel label="Map" className="hud-map">
+      <canvas ref={canvas} style={{ width: 132, height: 132 }} />
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ HUD
 
 export default function Interface() {
-    const time = useRef()
-    const restart = useGame((state) => state.restart)
-    const phase = useGame((state) => state.phase)
-    const [countdown, setCountdown] = useState(120) // 2 minutes in seconds
+  const phase = useGame((state) => state.phase);
+  const restart = useGame((state) => state.restart);
 
-    const forward = useKeyboardControls((state) => state.forward)
-    const backward = useKeyboardControls((state) => state.backward)
-    const leftward = useKeyboardControls((state) => state.leftward)
-    const rightward = useKeyboardControls((state) => state.rightward)
-    const jump = useKeyboardControls((state) => state.jump)
+  return (
+    <div className="interface hud">
+      <div className="hud-top">
+        <Timer />
+      </div>
+      <div className="hud-top-right">
+        <PlayerSelect />
+      </div>
+      <div className="hud-bottom-left">
+        <Secrets />
+      </div>
+      <div className="hud-bottom-center">
+        <Points />
+      </div>
+      <div className="hud-bottom-right">
+        <Prizes />
+        <Map />
+      </div>
 
-    const controls = useKeyboardControls((state) => state)
-
-    useEffect(() => {
-        let interval
-
-        if (phase === 'playing') {
-            interval = setInterval(() => {
-                setCountdown((prevCountdown) => {
-                    if (prevCountdown <= 1) {
-                        clearInterval(interval)
-                        // Trigger end of the game logic here
-                        useGame.getState().end()
-                        return 0
-                    }
-                    return prevCountdown - 1
-                })
-            }, 1000)
-        }
-
-        return () => {
-            if (interval) {
-                clearInterval(interval)
-            }
-        }
-    }, [phase])
-
-    useEffect(() => {
-        const unsubscribeEffect = addEffect(() => {
-            const state = useGame.getState()
-            let elapsedTime = 0
-            if (state.phase === 'playing') {
-                elapsedTime = Date.now() - state.startTime
-            } else if (state.phase === 'ended') {
-                elapsedTime = state.endTime - state.startTime
-            }
-            elapsedTime /= 1000
-            elapsedTime = elapsedTime.toFixed(2)
-
-            if (time.current) {
-                const minutes = Math.floor(countdown / 60)
-                const seconds = countdown % 60
-                time.current.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`
-            }
-        })
-
-        return () => {
-            unsubscribeEffect()
-        }
-    }, [countdown])
-
-    return (
-        <>
-            <div className="interface">
-                <div ref={time} className="time">2:00sss</div>
-                {phase === 'ended' && <div className="restart" onClick={restart}>Restart</div>}
-  
-                <div className="controls">
-                    <div className="raw">
-                        <div className={`key ${forward ? 'active' : ''}`}></div>
-                    </div>
-                    <div className="raw">
-                        <div className={`key ${leftward ? 'active' : ''}`}></div>
-                        <div className={`key ${backward ? 'active' : ''}`}></div>
-                        <div className={`key ${rightward ? 'active' : ''}`}></div>
-                    </div>
-                    <div className="raw">
-                        <div className={`key large ${jump ? 'active' : ''}`}></div>
-                    </div>
-                </div>
-            </div>
-        </>
-    )
+      {phase === "ended" && (
+        <div className="hud-restart" onClick={restart}>
+          <Panel label="Round over">
+            <div className="hud-value big">Restart</div>
+          </Panel>
+        </div>
+      )}
+    </div>
+  );
 }
