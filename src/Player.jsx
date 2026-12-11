@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
 import { useKeyboardControls, useGLTF } from "@react-three/drei";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useControls } from "leva";
 import { gsap } from "gsap";
 import useGame from "./stores/useGame.jsx";
 import { useAudioControls } from "./Audio.jsx";
@@ -16,9 +17,17 @@ const STEP_TIME = 0.22; // roll one tile
 const EDGE_TIME = 0.4; // half step + 90° swing round the edge + half step
 const TURN_TIME = 0.2;
 const CLIMB_TIME = 0.25; // tip up onto a wall ahead
-const JUMP_TIME = 0.5;
-const JUMP_HEIGHT = 1;
-const JUMP_TILES = 2;
+const RUN_SPEED = 1.8; // forward rolling/climbing is this much faster while running
+
+// Jump picked from the keys held when jump is pressed:
+//   jump alone            -> stand: straight up, lands where it started
+//   jump + forward        -> walk:  fixed leap
+//   jump + forward + run  -> run:   longer, slightly higher leap
+const JUMPS = {
+  stand: { tiles: 0, time: 0.45, height: 1 },
+  walk: { tiles: 2, time: 0.5, height: 1 },
+  run: { tiles: 3, time: 0.6, height: 1.25 },
+};
 const MAX_FALL_TILES = 12;
 const START_POSITION = new THREE.Vector3(0, 0, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
@@ -45,14 +54,46 @@ const snapToGrid = (obj) => {
 const _worldPos = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _camUp = new THREE.Vector3();
+const _toBall = new THREE.Vector3();
+const _sample = new THREE.Vector3();
+const _meshPos = new THREE.Vector3();
+
+// TEMP: ball skins baked in Blender (design/blender/kula_assets.blend).
+// Pick one from the "player" folder in the Leva panel.
+const BALL_MODELS = {
+  basketball: "./ball-basketball.glb",
+  tennis: "./ball-tennis.glb",
+  sky: "./ball-sky.glb",
+  flower: "./ball-flower.glb",
+};
+Object.values(BALL_MODELS).forEach((url) => useGLTF.preload(url));
+
+const OCCLUSION_STEP = 0.05; // sample spacing along the camera->ball line
 
 export default function Player({ positions }) {
   const { playJump, playLand, playFall } = useAudioControls();
   const start = useGame((state) => state.start);
   const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
+  const floorMeshes = useGame((state) => state.objectPositions); // "floor" meshes from SceneInspector
 
   const ballModel = useGLTF("./ball2.glb");
+  // Hooks must run unconditionally; drei caches each GLB.
+  const ballSkins = {
+    basketball: useGLTF(BALL_MODELS.basketball),
+    tennis: useGLTF(BALL_MODELS.tennis),
+    sky: useGLTF(BALL_MODELS.sky),
+    flower: useGLTF(BALL_MODELS.flower),
+  };
+  const { ball: ballChoice } = useControls("player", {
+    ball: { value: "basketball", options: ["original", ...Object.keys(BALL_MODELS)] },
+  });
+  const ballSkin = useMemo(() => {
+    const gltf = ballSkins[ballChoice];
+    if (!gltf) return null;
+    gltf.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return gltf.scene;
+  }, [ballChoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [subscribeKeys, getKeys] = useKeyboardControls();
 
   const group = useRef();
@@ -64,6 +105,51 @@ export default function Player({ positions }) {
   const timeline = useRef(null);
   const idleTween = useRef(null);
   const lastPosition = useRef(START_POSITION.clone());
+  const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
+  const hiddenMeshes = useRef(new Set());
+
+  // Rebuild the cell lookup whenever the level's floor meshes change
+  useEffect(() => {
+    hiddenMeshes.current.forEach((m) => (m.visible = true));
+    hiddenMeshes.current = new Set();
+    meshesByCell.current = null;
+  }, [floorMeshes]);
+
+  // Hide every block between the camera and the ball. Walks the line from the
+  // camera to the ball's near surface in small steps and looks up each grid
+  // cell it passes through, so it also catches the camera sitting inside a
+  // block (a raycast starting inside a box misses its faces).
+  const updateOcclusion = (cameraPos, ballPos) => {
+    if (!meshesByCell.current) {
+      if (!floorMeshes.length) return;
+      const map = new Map();
+      floorMeshes.forEach((mesh) => {
+        const key = gridKey(mesh.getWorldPosition(_meshPos));
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(mesh);
+      });
+      meshesByCell.current = map;
+    }
+
+    _toBall.subVectors(ballPos, cameraPos);
+    const length = _toBall.length() - BALL_RADIUS;
+    _toBall.normalize();
+
+    const blocking = new Set();
+    let lastKey = null;
+    for (let d = 0; d <= length; d += OCCLUSION_STEP) {
+      const key = gridKey(_sample.copy(cameraPos).addScaledVector(_toBall, d));
+      if (key === lastKey) continue;
+      lastKey = key;
+      meshesByCell.current.get(key)?.forEach((mesh) => blocking.add(mesh));
+    }
+
+    hiddenMeshes.current.forEach((mesh) => {
+      if (!blocking.has(mesh)) mesh.visible = true;
+    });
+    blocking.forEach((mesh) => (mesh.visible = false));
+    hiddenMeshes.current = blocking;
+  };
 
   // ---------------------------------------------------------------- level grid
   // "x,y,z" -> block type. Exact lookups instead of raycasts.
@@ -78,8 +164,10 @@ export default function Player({ positions }) {
   const blockType = (v) => blocks.current.get(gridKey(v));
 
   // ---------------------------------------------------------------- idle squash
+  const IDLE_SQUASH = false; // looping squash while standing still; off for now
   const startIdle = () => {
     idleTween.current?.kill();
+    if (!IDLE_SQUASH) return;
     idleTween.current = gsap.to(group.current.scale, {
       y: 0.85,
       duration: 0.7,
@@ -160,6 +248,7 @@ export default function Player({ positions }) {
     const { fwd, up, right } = axesOf(g.quaternion);
     const pos = g.position.clone().round();
     const below = pos.clone().sub(up); // the block we stand on
+    const pace = getKeys().run ? 1 / RUN_SPEED : 1; // shorter tweens while running
 
     const tl = begin();
 
@@ -174,7 +263,7 @@ export default function Player({ positions }) {
       const s = { t: 0 };
       tl.to(s, {
         t: 1,
-        duration: CLIMB_TIME,
+        duration: CLIMB_TIME * pace,
         ease: "power1.inOut",
         onUpdate: () => g.quaternion.slerpQuaternions(q0, q1, s.t),
       });
@@ -184,7 +273,7 @@ export default function Player({ positions }) {
     if (hasBlock(below.clone().add(fwd))) {
       // Floor continues: roll exactly one tile
       const to = pos.clone().add(fwd);
-      tl.to(g.position, { x: to.x, y: to.y, z: to.z, duration: STEP_TIME, ease: "none" });
+      tl.to(g.position, { x: to.x, y: to.y, z: to.z, duration: STEP_TIME * pace, ease: "none" });
       return;
     }
 
@@ -204,12 +293,12 @@ export default function Player({ positions }) {
 
     tl.to(g.position, {
       x: atEdge.x, y: atEdge.y, z: atEdge.z,
-      duration: EDGE_TIME * 0.25,
+      duration: EDGE_TIME * 0.25 * pace,
       ease: "none",
     })
       .to(s, {
         t: 1,
-        duration: EDGE_TIME * 0.5,
+        duration: EDGE_TIME * 0.5 * pace,
         ease: "none",
         onUpdate: () => {
           swing.setFromAxisAngle(right, (-Math.PI / 2) * s.t);
@@ -219,7 +308,7 @@ export default function Player({ positions }) {
       })
       .to(g.position, {
         x: landing.x, y: landing.y, z: landing.z,
-        duration: EDGE_TIME * 0.25,
+        duration: EDGE_TIME * 0.25 * pace,
         ease: "none",
       });
   };
@@ -243,9 +332,13 @@ export default function Player({ positions }) {
     const { fwd, up } = axesOf(g.quaternion);
     const from = g.position.clone().round();
 
-    // Leap JUMP_TILES forward; if anything is in the arc, hop on the spot
-    let to = from.clone().addScaledVector(fwd, JUMP_TILES);
-    for (let i = 1; i <= JUMP_TILES; i++) {
+    // Pick the jump from the keys held right now (see JUMPS)
+    const { forward, run } = getKeys();
+    const type = !forward ? JUMPS.stand : run ? JUMPS.run : JUMPS.walk;
+
+    // Leap type.tiles forward; if anything is in the arc, hop on the spot
+    let to = from.clone().addScaledVector(fwd, type.tiles);
+    for (let i = 1; i <= type.tiles; i++) {
       const cell = from.clone().addScaledVector(fwd, i);
       if (hasBlock(cell) || hasBlock(cell.clone().add(up))) {
         to = from.clone();
@@ -259,12 +352,12 @@ export default function Player({ positions }) {
     const s = { t: 0 };
     tl.to(s, {
       t: 1,
-      duration: JUMP_TIME,
+      duration: type.time,
       ease: "none",
       onUpdate: () => {
         g.position
           .lerpVectors(from, to, s.t)
-          .addScaledVector(up, Math.sin(Math.PI * s.t) * JUMP_HEIGHT);
+          .addScaledVector(up, Math.sin(Math.PI * s.t) * type.height);
       },
     });
 
@@ -354,19 +447,22 @@ export default function Player({ positions }) {
     state.camera.position.copy(_worldPos).add(offset);
     state.camera.up.copy(_camUp.set(0, 1, 0).applyQuaternion(_worldQuat));
     state.camera.lookAt(_worldPos);
+
+    updateOcclusion(state.camera.position, _worldPos);
   });
 
   return (
     <>
       <group ref={group}>
-        <mesh
-          ref={ball}
-          castShadow
-          material={ballModel.scene.children[0].material}
-          rotation={[0, 0, Math.PI / 2]}
-        >
-          <sphereGeometry args={[BALL_RADIUS, 120, 64]} />
-        </mesh>
+        <group ref={ball} rotation={[0, 0, Math.PI / 2]}>
+          {ballSkin ? (
+            <primitive object={ballSkin} />
+          ) : (
+            <mesh castShadow material={ballModel.scene.children[0].material}>
+              <sphereGeometry args={[BALL_RADIUS, 120, 64]} />
+            </mesh>
+          )}
+        </group>
       </group>
 
       {/* Collider lives outside the group and is driven each frame, so Rapier

@@ -6,6 +6,70 @@ import { gsap } from "gsap";
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
 
+// Floor blocks baked in Blender (design/blender/kula_assets.blend).
+// Each GLB is a 1x1x1 bevelled cube centred on the origin, so it renders at scale 1.
+const FLOOR_MODELS = {
+  s: "./block-sand.glb",
+  i: "./block-ice-cracked.glb",
+  l: "./block-lava.glb",
+  f: "./block-lava-flow.glb",
+  w: "./block-water.glb",
+  q: "./block-glass.glb",
+  m: "./block-grass.glb",
+  o: "./block-moss.glb",
+};
+Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
+
+// --- Variation, so neighbouring blocks don't repeat ---------------------------
+// Every face of a baked block is different, so turning the cube shows a different
+// face on top. The 24 cube orientations = 6 faces up x 4 spins about Y.
+const ORIENTATIONS = (() => {
+  const faceUp = [
+    [0, 0, 0], [Math.PI / 2, 0, 0], [-Math.PI / 2, 0, 0],
+    [Math.PI, 0, 0], [0, 0, Math.PI / 2], [0, 0, -Math.PI / 2],
+  ].map((e) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...e)));
+  const list = [];
+  for (const f of faceUp) {
+    for (let k = 0; k < 4; k++) {
+      const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (k * Math.PI) / 2);
+      list.push(spin.multiply(f));
+    }
+  }
+  return list;
+})();
+
+// Subtle per-block tints. Each variant clones the materials once; textures are shared.
+const TINTS = [
+  { color: 1.0, emissive: 1.0 },
+  { color: 0.9, emissive: 0.8 },
+  { color: 1.07, emissive: 1.2 },
+];
+
+// Stable hash of the grid position, so a block always gets the same variant.
+function blockHash([x, y, z]) {
+  let h = Math.imul(Math.round(x), 73856093) ^ Math.imul(Math.round(y), 19349663) ^ Math.imul(Math.round(z), 83492791);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  return (h ^ (h >>> 13)) >>> 0;
+}
+
+const variantScenes = new Map();
+function tintedScene(code, gltf, tintIndex) {
+  const key = `${code}-${tintIndex}`;
+  if (!variantScenes.has(key)) {
+    const t = TINTS[tintIndex];
+    const scene = gltf.scene.clone();
+    scene.traverse((node) => {
+      if (!node.isMesh) return;
+      node.receiveShadow = true;
+      node.material = node.material.clone();
+      node.material.color.multiplyScalar(t.color);
+      node.material.emissiveIntensity *= t.emissive;
+    });
+    variantScenes.set(key, scene);
+  }
+  return variantScenes.get(key);
+}
+
 export default function BlockCube({ 
   position = [0, 0, 0],
   geometry,
@@ -22,6 +86,18 @@ export default function BlockCube({
       node.receiveShadow = true;
     }
   });
+
+  // Hooks must run unconditionally; drei caches each GLB so this loads once.
+  const floorModels = {
+    s: useGLTF(FLOOR_MODELS.s),
+    i: useGLTF(FLOOR_MODELS.i),
+    l: useGLTF(FLOOR_MODELS.l),
+    f: useGLTF(FLOOR_MODELS.f),
+    w: useGLTF(FLOOR_MODELS.w),
+    q: useGLTF(FLOOR_MODELS.q),
+    m: useGLTF(FLOOR_MODELS.m),
+    o: useGLTF(FLOOR_MODELS.o),
+  };
 
 
   // useEffect(() => {
@@ -143,6 +219,24 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
         />
       );
       break;
+    case 's': // sand
+    case 'i': // cracked ice
+    case 'l': // lava (glowing cracks)
+    case 'f': // lava flow (molten)
+    case 'w': // pool water
+    case 'q': // frosted green glass
+    case 'm': // grass meadow with flowers
+    case 'o': { // moss
+      const h = blockHash(position);
+      childElement = (
+        <primitive
+          object={tintedScene(material, floorModels[material], (h >>> 5) % TINTS.length).clone()}
+          quaternion={ORIENTATIONS[h % ORIENTATIONS.length]}
+          scale={1}
+        />
+      );
+      break;
+    }
     default:
       // Handle default case or invalid material type
       console.warn(`Invalid material type: ${material}`);
