@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import {  Suspense } from "react";
+import useGame from "./stores/useGame.jsx";
+import { LEVELS } from "./levels/index.js";
+import { themeOf } from "./levels/themes.js";
 
 // import { fragmentShader } from "./shaders/fragmentShader";
 // import { vertexShader } from "./shaders/vertexShader";
@@ -40,6 +43,8 @@ const AddFog = () => {
 
 
 export default function Background() {
+  const levelId = useGame((state) => state.levelId);
+  const sky = themeOf(LEVELS, levelId).sky; // the theme's sun and haze
 
  
 
@@ -47,13 +52,12 @@ export default function Background() {
   return (
     <>
 
-          <Sky />
+          <Sky {...sky} />
 
        
 {/* <TransparentEnvironment /> */}
 {/* <Environment preset="forest" background blur={0.1}  /> */}
 
-   <Sky />
     <Suspense fallback={null}>
           <Cloud position={[-4, -2, -25]} speed={0.2} opacity={1} />
           {/* <Cloud position={[4, 2, -15]} speed={0.2} opacity={0.5} />
