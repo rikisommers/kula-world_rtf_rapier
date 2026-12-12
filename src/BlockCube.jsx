@@ -25,6 +25,7 @@ const FLOOR_MODELS = {
   v: "./block-warp.glb",
   r: "./block-random.glb",
   n: "./block-wood.glb",
+  h: "./block-grass.glb", // long grass sits on the grass block (blades: LongGrass.jsx)
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
@@ -116,6 +117,7 @@ export default function BlockCube({
     v: useGLTF(FLOOR_MODELS.v),
     r: useGLTF(FLOOR_MODELS.r),
     n: useGLTF(FLOOR_MODELS.n),
+    h: useGLTF(FLOOR_MODELS.h),
   };
 
 
@@ -251,7 +253,8 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'd': // dirt road (dust puffs; see DUST_DEFAULT in Player.jsx)
     case 't': // tarmac (worn road, tar-sealed cracks)
     case 'r': // random (glitch barcode)
-    case 'n': { // wood (engraved panel)
+    case 'n': // wood (engraved panel)
+    case 'h': { // long grass (base block; blades are instanced in LongGrass.jsx)
       const h = blockHash(position);
       childElement = (
         <primitive

@@ -62,7 +62,7 @@ const CAM_TURN_RATE = 9; // higher = orientation catches up faster
 const CAM_SNAP_DISTANCE = 2; // ball moved this far in one frame = teleport, snap
 // Dirt kicks up dust by default; any block can turn it on or off with the
 // level entry's options: [x, y, z, type, material, hasCoin, { dust: 0..2 }]
-const DUST_DEFAULT = { d: 1 };
+const DUST_DEFAULT = { d: 1, s: 1 }; // dirt, sand
 // Warp blocks send the ball to another warp block: the options' warpTo
 // [x, y, z] if given, otherwise the next warp block in the level (wrapping)
 const WARP = "v";
@@ -260,7 +260,15 @@ export default function Player({ positions }) {
   const lastPosition = useRef(START_POSITION.clone());
   const dust = useRef();
   const tunnel = useRef();
-  const dustCell = useRef(""); // cell under the ball when dust was last checked
+  const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
+  // Level controls, one folder per dusty block: density = particles per
+  // puff, size = particle size, frequency = puffs per tile rolled
+  const dustControls = (d) => ({
+    density: { value: d.density, min: 0, max: 3, step: 0.05 },
+    size: { value: d.size, min: 0.3, max: 3, step: 0.05 },
+    frequency: { value: d.frequency, min: 0.25, max: 4, step: 0.05 },
+    color: d.color,
+  });
   // Warp animation: "stretch" = spaghettified into the hole and out of the
   // other one instantly; "tube ride" = rides a glowing tube between them
   const { animation: warpAnimation } = useControls("warp", {
@@ -268,6 +276,12 @@ export default function Player({ positions }) {
   });
   const warpAnim = useRef(warpAnimation);
   warpAnim.current = warpAnimation;
+  const dustLooks = {
+    d: useControls("dust: dirt", dustControls({ density: 1, size: 1, frequency: 1, color: "#c9ad84" })),
+    // sand: finer, paler grains
+    s: useControls("dust: sand", dustControls({ density: 1.2, size: 0.7, frequency: 1.5, color: "#ecd9a8" })),
+  };
+  const dustLookAt = (v) => dustLooks[materials.current.get(gridKey(v))] ?? dustLooks.d;
   const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
   const hiddenMeshes = useRef(new Set());
@@ -352,7 +366,7 @@ export default function Player({ positions }) {
     const amount = dustAt(ballPos.clone().round().sub(up)) * scale;
     const { fwd } = axesOf(group.current.quaternion);
     const at = ballPos.clone().addScaledVector(up, -BALL_RADIUS + 0.15).addScaledVector(fwd, -0.45);
-    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate());
+    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate(), dustLookAt(ballPos.clone().round().sub(up)));
   };
 
   // ---------------------------------------------------------------- idle squash
@@ -939,16 +953,20 @@ export default function Player({ positions }) {
     lastPosition.current.copy(_worldPos);
     if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
 
-    // Dust: when the ball rolls into a new cell on the ground, puff if the
-    // block under it is dusty (not while sliding, or in the air: landings
-    // puff from the jump code)
+    // Dust: rolling on dusty ground puffs every 1/frequency tiles (not while
+    // sliding, or in the air: landings puff from the jump code)
     {
       const { up } = axesOf(g.quaternion);
       const onGround = Math.abs(_tmp.copy(g.position).sub(_tmp2.copy(g.position).round()).dot(up)) < 0.08;
-      const cell = gridKey(_tmp.copy(g.position).round().sub(up));
-      if (cell !== dustCell.current) {
-        dustCell.current = cell;
-        if (onGround && !sliding.current) puffAt(g.position, up, 0.8);
+      const dusty = onGround && !sliding.current && moved < 1 && dustAt(_tmp.copy(g.position).round().sub(up)) > 0;
+      if (!dusty) dustTravel.current = 0;
+      else {
+        dustTravel.current += moved;
+        const every = 1 / dustLookAt(_tmp.copy(g.position).round().sub(up)).frequency;
+        if (dustTravel.current >= every) {
+          dustTravel.current -= every;
+          puffAt(g.position, up, 0.8);
+        }
       }
     }
 
