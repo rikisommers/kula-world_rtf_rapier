@@ -2,6 +2,7 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import WarpPortal from "./WarpPortal.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -19,12 +20,21 @@ const FLOOR_MODELS = {
   o: "./block-moss.glb",
   u: "./block-mud.glb",
   k: "./block-ice2.glb",
+  d: "./block-dirt.glb",
+  t: "./block-tarmac.glb",
+  v: "./block-warp.glb",
+  r: "./block-random.glb",
+  n: "./block-wood.glb",
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
 // --- Variation, so neighbouring blocks don't repeat ---------------------------
 // Every face of a baked block is different, so turning the cube shows a different
 // face on top. The 24 cube orientations = 6 faces up x 4 spins about Y.
+// Blocks whose top face is special keep it on top and only spin about the
+// vertical axis (the first 4 orientations): warp's portal
+const TOP_UP = { v: true };
+
 const ORIENTATIONS = (() => {
   const faceUp = [
     [0, 0, 0], [Math.PI / 2, 0, 0], [-Math.PI / 2, 0, 0],
@@ -101,6 +111,11 @@ export default function BlockCube({
     o: useGLTF(FLOOR_MODELS.o),
     u: useGLTF(FLOOR_MODELS.u),
     k: useGLTF(FLOOR_MODELS.k),
+    d: useGLTF(FLOOR_MODELS.d),
+    t: useGLTF(FLOOR_MODELS.t),
+    v: useGLTF(FLOOR_MODELS.v),
+    r: useGLTF(FLOOR_MODELS.r),
+    n: useGLTF(FLOOR_MODELS.n),
   };
 
 
@@ -232,17 +247,24 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'm': // grass meadow with flowers
     case 'o': // moss
     case 'u': // mud (slides the player; see SLIPPERY in Player.jsx)
-    case 'k': { // slippery ice (slides the player)
+    case 'k': // slippery ice (slides the player)
+    case 'd': // dirt road (dust puffs; see DUST_DEFAULT in Player.jsx)
+    case 't': // tarmac (worn road, tar-sealed cracks)
+    case 'r': // random (glitch barcode)
+    case 'n': { // wood (engraved panel)
       const h = blockHash(position);
       childElement = (
         <primitive
           object={tintedScene(material, floorModels[material], (h >>> 5) % TINTS.length).clone()}
-          quaternion={ORIENTATIONS[h % ORIENTATIONS.length]}
+          quaternion={ORIENTATIONS[h % (TOP_UP[material] ? 4 : ORIENTATIONS.length)]}
           scale={1}
         />
       );
       break;
     }
+    case 'v': // warp: swirling portal shader (see WarpPortal.jsx, warp() in Player.jsx)
+      childElement = <WarpPortal model={floorModels.v} />;
+      break;
     default:
       // Handle default case or invalid material type
       console.warn(`Invalid material type: ${material}`);
