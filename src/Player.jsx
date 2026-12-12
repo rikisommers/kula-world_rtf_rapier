@@ -151,6 +151,8 @@ export default function Player({ positions }) {
   const camUp = useRef(new THREE.Vector3(0, 1, 0));
   const camUpVel = useRef(new THREE.Vector3());
   const lastForwardDown = useRef(-Infinity);
+  const pendingJump = useRef(null); // grace timer while jump waits for forward
+  const rollTo = useRef(null); // destination of the plain one-tile roll in progress
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -253,6 +255,7 @@ export default function Player({ positions }) {
     const g = group.current;
     snapToGrid(g);
     busy.current = false;
+    rollTo.current = null;
     timeline.current = null;
 
     const { up } = axesOf(g.quaternion);
@@ -266,12 +269,15 @@ export default function Player({ positions }) {
 
   const begin = () => {
     busy.current = true;
+    rollTo.current = null;
     stopIdle();
     timeline.current = gsap.timeline({ onComplete: finish });
     return timeline.current;
   };
 
   const reset = () => {
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
     timeline.current?.kill();
     timeline.current = null;
     queued.current = null;
@@ -349,6 +355,7 @@ export default function Player({ positions }) {
       // Floor continues: roll exactly one tile
       const to = pos.clone().add(fwd);
       tl.to(g.position, { x: to.x, y: to.y, z: to.z, duration: STEP_TIME * pace, ease: "none" });
+      rollTo.current = to; // a jump may cut into this roll
       return;
     }
 
@@ -401,22 +408,48 @@ export default function Player({ positions }) {
   // Jump press: read forward/run now, or after a short grace period so
   // pressing jump a moment before forward still gives a forward leap.
   const requestJump = () => {
-    if (getKeys().forward) return jump({ forward: true, run: getKeys().run });
-    setTimeout(() => {
+    if (pendingJump.current) return;
+    if (getKeys().forward) return jumpNow({ forward: true, run: getKeys().run });
+    pendingJump.current = setTimeout(() => {
+      pendingJump.current = null;
       const k = getKeys();
       const forward = k.forward || performance.now() - lastForwardDown.current < 150;
-      jump({ forward, run: k.run });
+      jumpNow({ forward, run: k.run });
     }, JUMP_GRACE_MS);
   };
 
-  const jump = (intent) => {
+  // Forward arriving while a jump waits for it: leap now
+  const onForwardDown = () => {
+    lastForwardDown.current = performance.now();
+    if (!pendingJump.current) return;
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
+    jumpNow({ forward: true, run: getKeys().run });
+  };
+
+  // Jump right away. A plain roll in progress is cut short: the jump takes
+  // off from where the ball is, measured from the tile it was rolling to.
+  const jumpNow = (intent) => {
+    if (busy.current && rollTo.current && intent.forward) {
+      const base = rollTo.current;
+      timeline.current?.kill();
+      timeline.current = null;
+      busy.current = false;
+      rollTo.current = null;
+      return jump(intent, { base, start: group.current.position.clone() });
+    }
+    jump(intent);
+  };
+
+  const jump = (intent, cut = null) => {
     if (busy.current) {
       queued.current = () => jump(intent); // keep the keys held at press time
       return;
     }
     const g = group.current;
     const { fwd, up } = axesOf(g.quaternion);
-    const from = g.position.clone().round();
+    const from = cut ? cut.base.clone() : g.position.clone().round();
+    const start = cut ? cut.start : from; // where the arc begins
     const phys = physicsOf();
 
     // Pick the jump from the keys held at press time (see JUMPS)
@@ -450,7 +483,7 @@ export default function Player({ positions }) {
       ease: "none",
       onUpdate: () => {
         g.position
-          .lerpVectors(from, to, s.t)
+          .lerpVectors(start, to, s.t)
           .addScaledVector(up, Math.sin(Math.PI * s.t) * type.height);
       },
     });
@@ -518,7 +551,7 @@ export default function Player({ positions }) {
       onPress((s) => s.rightward, () => turn(-Math.PI / 2)),
       onPress((s) => s.backward, () => turn(Math.PI)),
       onPress((s) => s.jump, requestJump),
-      onPress((s) => s.forward, () => (lastForwardDown.current = performance.now())),
+      onPress((s) => s.forward, onForwardDown),
     ];
 
     return () => {
@@ -537,7 +570,8 @@ export default function Player({ positions }) {
     const dt = Math.min(delta, 1 / 30);
 
     // Holding forward keeps rolling tile after tile
-    if (getKeys().forward && !busy.current) stepForward();
+    // (not while a jump is waiting to see if forward is part of it)
+    if (getKeys().forward && !busy.current && !pendingJump.current) stepForward();
 
     g.getWorldPosition(_worldPos);
     g.getWorldQuaternion(_worldQuat);
