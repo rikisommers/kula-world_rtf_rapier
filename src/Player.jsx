@@ -15,7 +15,7 @@ const BALL_RADIUS = 0.5;
 const STEP_TIME = 0.22; // roll one tile
 const EDGE_TIME = 0.4; // half step + 90° swing round the edge + half step
 const TURN_TIME = 0.2;
-const CLIMB_TIME = 0.25; // tip up onto a wall ahead
+const CLIMB_TIME = 0.18; // tip up onto a wall ahead (short: the ball doesn't travel)
 const RUN_SPEED = 1.8; // forward rolling/climbing is this much faster while running
 
 // Jump picked from the keys held when jump is pressed:
@@ -28,6 +28,24 @@ const JUMPS = {
   run: { tiles: 3, time: 0.6, height: 1.25 },
 };
 const MAX_FALL_TILES = 12;
+
+// Per-ball handling. Multipliers on the base values above; bounces are the
+// little hops after a landing, each one lower than the last.
+const BALL_PHYSICS = {
+  basketball: { jumpHeight: 2, jumpTiles: 1, runSpeed: 1, bounces: [] }, // e.g. [0.45, 0.18]
+  tennis: { jumpHeight: 1, jumpTiles: 2, runSpeed: 2, bounces: [] }, // e.g. [0.3]
+  sky: { jumpHeight: 1, jumpTiles: 1, runSpeed: 1, bounces: [] },
+  flower: { jumpHeight: 1, jumpTiles: 1, runSpeed: 1, bounces: [] },
+};
+const physicsOf = () => BALL_PHYSICS[useGame.getState().ball] ?? BALL_PHYSICS.sky;
+
+const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the squash
+const LAND_SQUASH = 0.86; // height scale at the moment of landing
+const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
+
+// Camera spring (critically damped is 2*sqrt(K); a bit less overshoots slightly)
+const CAM_STIFFNESS = 160;
+const CAM_DAMPING = 2 * Math.sqrt(CAM_STIFFNESS) * 0.85;
 const START_POSITION = new THREE.Vector3(0, 0, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
 
@@ -56,6 +74,35 @@ const _camUp = new THREE.Vector3();
 const _toBall = new THREE.Vector3();
 const _sample = new THREE.Vector3();
 const _meshPos = new THREE.Vector3();
+const _camTarget = new THREE.Vector3();
+const _upTarget = new THREE.Vector3();
+const _acc = new THREE.Vector3();
+const _shadowPos = new THREE.Vector3();
+
+// Blob shadow: a soft radial falloff on a quad, cheaper than shadow maps.
+// Worked out from the UVs in a tiny shader, so there's no texture to load.
+const shadowMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  uniforms: { uOpacity: { value: 1 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main() {
+      float r = length(vUv - 0.5) * 2.0;
+      float a = 1.0 - smoothstep(0.15, 1.0, r);
+      gl_FragColor = vec4(0.0, 0.0, 0.0, a * 0.8 * uOpacity);
+    }`,
+});
+const shadowGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 // TEMP: ball skins baked in Blender (design/blender/kula_assets.blend).
 // Picked with the HUD player select (Q / E or 1-4).
@@ -96,6 +143,14 @@ export default function Player({ positions }) {
   const group = useRef();
   const body = useRef();
   const ball = useRef();
+  const squash = useRef(); // scales from the ball's base so it never floats
+  const shadow = useRef();
+  const sq = useRef({ s: 1 }).current; // current squash amount, 1 = round
+  const camPos = useRef(null);
+  const camVel = useRef(new THREE.Vector3());
+  const camUp = useRef(new THREE.Vector3(0, 1, 0));
+  const camUpVel = useRef(new THREE.Vector3());
+  const lastForwardDown = useRef(-Infinity);
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -161,24 +216,37 @@ export default function Player({ positions }) {
   const blockType = (v) => blocks.current.get(gridKey(v));
 
   // ---------------------------------------------------------------- idle squash
-  const IDLE_SQUASH = false; // looping squash while standing still; off for now
+  // Squash about the contact point: shorter and slightly wider, base fixed
+  const applySquash = () => {
+    const k = squash.current;
+    if (!k) return;
+    const wide = 1 + (1 - sq.s) * 0.5;
+    k.scale.set(wide, sq.s, wide);
+    k.position.y = (sq.s - 1) * BALL_RADIUS;
+  };
+
   const startIdle = () => {
     idleTween.current?.kill();
-    if (!IDLE_SQUASH) return;
-    idleTween.current = gsap.to(group.current.scale, {
-      y: 0.85,
+    idleTween.current = gsap.to(sq, {
+      s: IDLE_SQUASH,
       duration: 0.7,
-      ease: "power1.inOut",
+      ease: "sine.inOut",
       repeat: -1,
       yoyo: true,
+      onUpdate: applySquash,
     });
   };
 
   const stopIdle = () => {
     idleTween.current?.kill();
-    idleTween.current = null;
-    gsap.to(group.current.scale, { y: 1, duration: 0.15 });
+    idleTween.current = gsap.to(sq, { s: 1, duration: 0.12, onUpdate: applySquash });
   };
+
+  // Landing squash added to a timeline: squash down, then spring back
+  const addLandSquash = (tl, amount = LAND_SQUASH) =>
+    tl
+      .to(sq, { s: amount, duration: 0.06, ease: "power2.out", onUpdate: applySquash })
+      .to(sq, { s: 1, duration: 0.18, ease: "back.out(3)", onUpdate: applySquash });
 
   // ---------------------------------------------------------------- action lifecycle
   const finish = () => {
@@ -213,6 +281,9 @@ export default function Player({ positions }) {
     g.position.copy(START_POSITION);
     g.quaternion.identity();
     g.scale.set(1, 1, 1);
+    sq.s = 1;
+    applySquash();
+    camPos.current = null; // snap the camera on respawn
     lastPosition.current.copy(START_POSITION);
     startIdle();
   };
@@ -245,7 +316,9 @@ export default function Player({ positions }) {
     const { fwd, up, right } = axesOf(g.quaternion);
     const pos = g.position.clone().round();
     const below = pos.clone().sub(up); // the block we stand on
-    const pace = getKeys().run ? 1 / RUN_SPEED : 1; // shorter tweens while running
+    const { forward, run } = getKeys();
+    const pace = run ? 1 / (RUN_SPEED * physicsOf().runSpeed) : 1; // shorter tweens while running
+    const ease = forward ? "none" : "power1.inOut"; // no slow-down between held steps
 
     const tl = begin();
 
@@ -257,12 +330,17 @@ export default function Player({ positions }) {
       const q1 = new THREE.Quaternion()
         .setFromAxisAngle(right, Math.PI / 2)
         .multiply(q0);
-      const s = { t: 0 };
+      // Keep the ball spinning while it tips, so it reads as rolling up the wall
+      const s = { t: 0, last: 0 };
       tl.to(s, {
         t: 1,
         duration: CLIMB_TIME * pace,
-        ease: "power1.inOut",
-        onUpdate: () => g.quaternion.slerpQuaternions(q0, q1, s.t),
+        ease,
+        onUpdate: () => {
+          g.quaternion.slerpQuaternions(q0, q1, s.t);
+          ball.current.rotation.x -= (s.t - s.last) * (Math.PI / 2);
+          s.last = s.t;
+        },
       });
       return;
     }
@@ -320,26 +398,45 @@ export default function Player({ positions }) {
     return null;
   };
 
-  const jump = () => {
+  // Jump press: read forward/run now, or after a short grace period so
+  // pressing jump a moment before forward still gives a forward leap.
+  const requestJump = () => {
+    if (getKeys().forward) return jump({ forward: true, run: getKeys().run });
+    setTimeout(() => {
+      const k = getKeys();
+      const forward = k.forward || performance.now() - lastForwardDown.current < 150;
+      jump({ forward, run: k.run });
+    }, JUMP_GRACE_MS);
+  };
+
+  const jump = (intent) => {
     if (busy.current) {
-      queued.current = jump;
+      queued.current = () => jump(intent); // keep the keys held at press time
       return;
     }
     const g = group.current;
     const { fwd, up } = axesOf(g.quaternion);
     const from = g.position.clone().round();
+    const phys = physicsOf();
 
-    // Pick the jump from the keys held right now (see JUMPS)
-    const { forward, run } = getKeys();
-    const type = !forward ? JUMPS.stand : run ? JUMPS.run : JUMPS.walk;
+    // Pick the jump from the keys held at press time (see JUMPS)
+    const base = !intent.forward ? JUMPS.stand : intent.run ? JUMPS.run : JUMPS.walk;
+    const type = {
+      tiles: base.tiles * phys.jumpTiles,
+      time: base.time * Math.sqrt(phys.jumpHeight) * (phys.jumpTiles > 1 && base.tiles ? 1.3 : 1),
+      height: base.height * phys.jumpHeight,
+    };
 
     // Leap type.tiles forward; if anything is in the arc, hop on the spot
     let to = from.clone().addScaledVector(fwd, type.tiles);
-    for (let i = 1; i <= type.tiles; i++) {
+    const clearance = Math.ceil(type.height);
+    for (let i = 1; i <= type.tiles && !to.equals(from); i++) {
       const cell = from.clone().addScaledVector(fwd, i);
-      if (hasBlock(cell) || hasBlock(cell.clone().add(up))) {
-        to = from.clone();
-        break;
+      for (let h = 0; h <= clearance; h++) {
+        if (hasBlock(cell.clone().addScaledVector(up, h))) {
+          to = from.clone();
+          break;
+        }
       }
     }
 
@@ -374,8 +471,8 @@ export default function Player({ positions }) {
       return;
     }
 
+    const land = to.clone().addScaledVector(up, -drop);
     if (drop > 0) {
-      const land = to.clone().addScaledVector(up, -drop);
       tl.to(g.position, {
         x: land.x, y: land.y, z: land.z,
         duration: 0.15 * Math.sqrt(drop),
@@ -383,6 +480,19 @@ export default function Player({ positions }) {
       });
     }
     tl.call(playLand);
+    addLandSquash(tl);
+
+    // Ball-specific bounces, each a smaller hop with its own landing squash
+    phys.bounces.forEach((h) => {
+      const b = { t: 0 };
+      tl.to(b, {
+        t: 1,
+        duration: 0.16 + h * 0.45,
+        ease: "none",
+        onUpdate: () => g.position.copy(land).addScaledVector(up, Math.sin(Math.PI * b.t) * h),
+      });
+      addLandSquash(tl, 1 - (1 - LAND_SQUASH) * Math.min(1, h * 1.6));
+    });
   };
 
   // ---------------------------------------------------------------- input
@@ -407,7 +517,8 @@ export default function Player({ positions }) {
       onPress((s) => s.leftward, () => turn(Math.PI / 2)),
       onPress((s) => s.rightward, () => turn(-Math.PI / 2)),
       onPress((s) => s.backward, () => turn(Math.PI)),
-      onPress((s) => s.jump, jump),
+      onPress((s) => s.jump, requestJump),
+      onPress((s) => s.forward, () => (lastForwardDown.current = performance.now())),
     ];
 
     return () => {
@@ -420,9 +531,10 @@ export default function Player({ positions }) {
   }, []);
 
   // ---------------------------------------------------------------- per frame
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const g = group.current;
     if (!g) return;
+    const dt = Math.min(delta, 1 / 30);
 
     // Holding forward keeps rolling tile after tile
     if (getKeys().forward && !busy.current) stepForward();
@@ -444,11 +556,44 @@ export default function Player({ positions }) {
     body.current?.setNextKinematicTranslation(_worldPos);
     body.current?.setNextKinematicRotation(_worldQuat);
 
-    // Camera: behind and above in the ball's frame, up = -gravity
-    const offset = CAMERA_OFFSET.clone().applyQuaternion(_worldQuat);
-    state.camera.position.copy(_worldPos).add(offset);
-    state.camera.up.copy(_camUp.set(0, 1, 0).applyQuaternion(_worldQuat));
+    // Camera: behind and above in the ball's frame, up = -gravity. Position
+    // and up follow springs, so wall and edge transitions swing smoothly.
+    _camTarget.copy(CAMERA_OFFSET).applyQuaternion(_worldQuat).add(_worldPos);
+    _upTarget.set(0, 1, 0).applyQuaternion(_worldQuat);
+    if (!camPos.current || camPos.current.distanceTo(_camTarget) > 4) {
+      camPos.current = _camTarget.clone();
+      camVel.current.set(0, 0, 0);
+      camUp.current.copy(_upTarget);
+      camUpVel.current.set(0, 0, 0);
+    }
+    const spring = (pos, vel, target) => {
+      _acc.subVectors(target, pos).multiplyScalar(CAM_STIFFNESS).addScaledVector(vel, -CAM_DAMPING);
+      vel.addScaledVector(_acc, dt);
+      pos.addScaledVector(vel, dt);
+    };
+    spring(camPos.current, camVel.current, _camTarget);
+    spring(camUp.current, camUpVel.current, _upTarget);
+    state.camera.position.copy(camPos.current);
+    state.camera.up.copy(camUp.current).normalize();
     state.camera.lookAt(_worldPos);
+
+    // Blob shadow on the floor below, along the ball's own gravity
+    const { up } = axesOf(_worldQuat);
+    const drop = dropDistance(_shadowPos.copy(_worldPos).round(), up);
+    const sh = shadow.current;
+    if (sh) {
+      sh.visible = drop !== null;
+      if (drop !== null) {
+        // surface point: top face of the block under the ball
+        const surface = _shadowPos.addScaledVector(up, -(drop + 0.5));
+        const height = Math.max(0, _worldPos.clone().sub(surface).dot(up) - BALL_RADIUS);
+        sh.position.copy(_worldPos).addScaledVector(up, -(height + BALL_RADIUS - 0.01));
+        sh.quaternion.copy(_worldQuat);
+        const size = 1.15 + height * 0.25;
+        sh.scale.set(size, size, size);
+        shadowMaterial.uniforms.uOpacity.value = Math.max(0.35, 1 - height * 0.2);
+      }
+    }
 
     updateOcclusion(state.camera.position, _worldPos);
   });
@@ -456,16 +601,21 @@ export default function Player({ positions }) {
   return (
     <>
       <group ref={group}>
-        <group ref={ball} rotation={[0, 0, Math.PI / 2]}>
-          {ballSkin ? (
-            <primitive object={ballSkin} />
-          ) : (
-            <mesh castShadow material={ballModel.scene.children[0].material}>
-              <sphereGeometry args={[BALL_RADIUS, 120, 64]} />
-            </mesh>
-          )}
+        <group ref={squash}>
+          <group ref={ball} rotation={[0, 0, Math.PI / 2]}>
+            {ballSkin ? (
+              <primitive object={ballSkin} />
+            ) : (
+              <mesh castShadow material={ballModel.scene.children[0].material}>
+                <sphereGeometry args={[BALL_RADIUS, 120, 64]} />
+              </mesh>
+            )}
+          </group>
         </group>
       </group>
+
+      {/* Blob shadow: a flat quad in the ball's floor plane */}
+      <mesh ref={shadow} geometry={shadowGeometry} material={shadowMaterial} renderOrder={1} />
 
       {/* Collider lives outside the group and is driven each frame, so Rapier
           and the visual ball never fight over the transform. */}
