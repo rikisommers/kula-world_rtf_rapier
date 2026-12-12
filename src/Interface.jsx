@@ -173,7 +173,7 @@ function Map() {
       ctx.clearRect(0, 0, size, size);
 
       // grid
-      ctx.strokeStyle = "rgba(94, 234, 212, 0.08)";
+      ctx.strokeStyle = "rgba(13, 148, 136, 0.12)";
       ctx.lineWidth = 1;
       for (let i = 0; i <= size; i += cell) {
         ctx.beginPath(); ctx.moveTo(i + 0.5, 0); ctx.lineTo(i + 0.5, size); ctx.stroke();
@@ -187,9 +187,9 @@ function Map() {
         if (sx < -cell || sy < -cell || sx > size + cell || sy > size + cell) continue;
         const near = Math.abs(by + 1 - py) < 0.5;
         ctx.fillStyle =
-          type === "key" ? "rgba(251, 146, 60, 0.95)"
+          type === "key" ? "rgba(234, 88, 12, 0.95)"
           : type === "end" ? "rgba(250, 204, 21, 0.95)"
-          : near ? "rgba(94, 234, 212, 0.55)" : "rgba(94, 234, 212, 0.16)";
+          : near ? "rgba(13, 148, 136, 0.75)" : "rgba(13, 148, 136, 0.25)";
         ctx.fillRect(sx - cell / 2 + 1, sy - cell / 2 + 1, cell - 2, cell - 2);
       }
 
@@ -198,7 +198,7 @@ function Map() {
       ctx.save();
       ctx.translate(size / 2, size / 2);
       ctx.rotate(a);
-      ctx.fillStyle = "#fb923c";
+      ctx.fillStyle = "#ea580c";
       ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, 5); ctx.lineTo(-2, 0); ctx.lineTo(-5, -5); ctx.closePath(); ctx.fill();
       ctx.restore();
 
