@@ -39,6 +39,9 @@ export default create(subscribeWithSelector((set) =>
         keysFound: 0,
         prizes: [false, false, false, false, false], // level prize slots
         levelBlocks: [],
+        levelId: "test", // see src/levels (issue #18); "test" = the original level
+
+        setLevelId: (levelId) => set({ levelId, points: 0, keysFound: 0, secretsFound: 0 }),
 
         setBall: (ball) => set({ ball }),
         cycleBall: (step) =>
