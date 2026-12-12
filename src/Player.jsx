@@ -7,6 +7,7 @@ import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
 import { useAudioControls } from "./Audio.jsx";
 import Dust from "./Dust.jsx";
+import WarpTunnel from "./WarpTunnel.jsx";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
 // unit "above" the block it stands on, where "above" is the ball's own up axis,
@@ -64,7 +65,6 @@ const DUST_DEFAULT = { d: 1 };
 // Warp blocks send the ball to another warp block: the options' warpTo
 // [x, y, z] if given, otherwise the next warp block in the level (wrapping)
 const WARP = "v";
-const WARP_TIME = 0.9; // seconds to be sucked down (and again to come out)
 
 // Warp look on the ball, done in its vertex shader so the mesh stays simple:
 // the bottom tapers to a point and corkscrews (more twist lower down), and it
@@ -245,6 +245,7 @@ export default function Player({ positions }) {
   const idleTween = useRef(null);
   const lastPosition = useRef(START_POSITION.clone());
   const dust = useRef();
+  const tunnel = useRef();
   const dustCell = useRef(""); // cell under the ball when dust was last checked
   const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
@@ -399,6 +400,7 @@ export default function Player({ positions }) {
   const reset = () => {
     sliding.current = false;
     warpUniforms.uWarp.value = 0;
+    tunnel.current?.hide();
     if (squash.current) squash.current.rotation.y = 0;
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
@@ -683,7 +685,29 @@ export default function Player({ positions }) {
     const from = g.position.clone();
     const to = target.clone().add(up); // keep the same up: arrive on its top face
 
-    const sink = 1.05; // centre goes this far down: the whole ball is below the face
+    // The ride: corkscrew down into the entry block, along a glowing tube
+    // that dips under the level, and up out of the target block.
+    const dip = 1.6 + 0.15 * from.distanceTo(to);
+    const curve = new THREE.CatmullRomCurve3([
+      from,
+      under.clone(),
+      under.clone().addScaledVector(up, -dip),
+      target.clone().addScaledVector(up, -dip),
+      target.clone(),
+      to,
+    ], false, "centripetal");
+    const length = curve.getLength();
+    const at = (p) => { // arc-length fraction of the curve point nearest p
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i <= 400; i++) {
+        const d = curve.getPointAt(i / 400, _tmp).distanceToSquared(p);
+        if (d < bestD) { bestD = d; best = i / 400; }
+      }
+      return best;
+    };
+    const uIn = at(under), uOut = at(target);
+    tunnel.current.show(curve);
+
     const tl = begin();
     idleTween.current?.kill();
     sq.s = 1;
@@ -692,31 +716,34 @@ export default function Player({ positions }) {
     const fx = warpUniforms;
     fx.uUp.value.copy(up);
     fx.uSurface.value.copy(under).addScaledVector(up, 0.5);
-    const w = { t: 0 };
-    const shape = (base, depth) => {
-      k.rotation.y = w.t * Math.PI * 4; // spin with the corkscrew
-      fx.uWarp.value = w.t;
-      g.position.copy(base).addScaledVector(up, -sink * depth);
+    const w = { u: 0, warp: 0, glow: 0 };
+    const place = () => {
+      curve.getPointAt(w.u, g.position);
       fx.uCenter.value.copy(g.position);
+      fx.uWarp.value = w.warp;
+      k.rotation.y = w.u * Math.PI * 10; // keeps spinning the whole ride
+      tunnel.current.set(w.u, w.glow);
     };
+    // into the mouth: taper, corkscrew and fade below the face
+    tl.to(w, { u: uIn, warp: 1, glow: 1, duration: 0.55, ease: "power2.in", onUpdate: place });
+    tl.call(() => { w.warp = 0; }); // whole ball is inside the block now
+    // the ride
     tl.to(w, {
-      t: 1,
-      duration: WARP_TIME,
-      ease: "power2.in",
-      onUpdate: () => shape(from, w.t * w.t),
+      u: uOut,
+      duration: Math.max(0.8, ((uOut - uIn) * length) / 10),
+      ease: "sine.inOut",
+      onUpdate: place,
     });
     tl.call(() => {
-      g.position.copy(to).addScaledVector(up, -sink); // teleport (camera snaps)
+      w.warp = 1;
       fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
       warpedTo.current = gridKey(target);
     });
-    tl.to(w, {
-      t: 0,
-      duration: WARP_TIME * 0.8,
-      ease: "power2.out",
-      onUpdate: () => shape(to, w.t),
-    });
+    // out of the exit block: the same in reverse
+    tl.to(w, { u: 1, warp: 0, glow: 0, duration: 0.5, ease: "power2.out", onUpdate: place });
     tl.call(() => {
+      g.position.copy(to);
+      tunnel.current.hide();
       k.rotation.y = 0;
       fx.uWarp.value = 0;
       sq.s = 1;
@@ -924,6 +951,7 @@ export default function Player({ positions }) {
       </group>
 
       <Dust ref={dust} />
+      <WarpTunnel ref={tunnel} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}
       <mesh ref={shadow} geometry={shadowGeometry} material={shadowMaterial} renderOrder={1} />
