@@ -98,28 +98,47 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [0, -1, -1, "cube",'c'],
     [0, -1, -2, "cube",'c'],
     [0, -1, -3, "cube",'c'], 
-    [1, -1, 0, "cube",'c'],
-    [1, -1, -1, "cube",'c'],
-    [1, -1, -2, "cube",'c'],
-    [1, -1, -3, "cube",'c'],
-    [2, -1, 0, "cube",'c'],
-    [2, -1, -1, "cube",'c'],
-    [2, -1, -2, "cube",'c'],
-    [2, -1, -3, "cube",'c'],
-    [-1, -1, 0, "cube",'c'],
-    [-1, -1, -1, "cube",'c'],
-    [-1, -1, -2, "cube",'c'],
-    [-1, -1, -3, "cube",'c'], 
+    // New baked floor blocks beside the start: x=1 ice, x=2 lava, x=-1 sand, x=-2 lava flow, x=3 water, x=-3 grass, x=4 glass, x=-4 moss
+    [1, -1, 0, "cube",'i'],
+    [1, -1, -1, "cube",'i'],
+    [1, -1, -2, "cube",'i'],
+    [1, -1, -3, "cube",'i'],
+    [2, -1, 0, "cube",'l'],
+    [2, -1, -1, "cube",'l'],
+    [2, -1, -2, "cube",'l'],
+    [2, -1, -3, "cube",'l'],
+    [-1, -1, 0, "cube",'s'],
+    [-1, -1, -1, "cube",'s'],
+    [-1, -1, -2, "cube",'s'],
+    [-1, -1, -3, "cube",'s'],
+    // x=3 water, x=-3 grass + flowers, x=4 frosted glass
+    [3, -1, 0, "cube",'w'],
+    [3, -1, -1, "cube",'w'],
+    [3, -1, -2, "cube",'w'],
+    [3, -1, -3, "cube",'w'],
+    [-3, -1, 0, "cube",'m'],
+    [-3, -1, -1, "cube",'m'],
+    [-3, -1, -2, "cube",'m'],
+    [-3, -1, -3, "cube",'m'],
+    [4, -1, 0, "cube",'q'],
+    [4, -1, -1, "cube",'q'],
+    [4, -1, -2, "cube",'q'],
+    [4, -1, -3, "cube",'q'],
+    // x=-4 moss
+    [-4, -1, 0, "cube",'o'],
+    [-4, -1, -1, "cube",'o'],
+    [-4, -1, -2, "cube",'o'],
+    [-4, -1, -3, "cube",'o'],
 
     // end
-    [-2, -1, 0, "cube",'c'],
+    [-2, -1, 0, "cube",'f'],
     [0, -1, 0, "cube",'c'],
 
     //
-    
-    [-2, -1, -1, "cube",'c'],
-    [-2, -1, -2, "cube",'c'],
-    [-2, -1, -3, "cube",'c'],
+
+    [-2, -1, -1, "cube",'f'],
+    [-2, -1, -2, "cube",'f'],
+    [-2, -1, -3, "cube",'f'],
 
     /// Bottom face (y = -3)
     [0, -5, 0, "cube",'c'], 
@@ -250,6 +269,26 @@ const { backgroundColor } = useControls({
   backgroundColor: { value: '#f9beff', label: 'World Background Color' },
 });
 
+// TEMP: swap the default block ('c') for one of the baked blocks.
+// The example columns beside the start keep their own blocks.
+const { defaultBlock } = useControls("blocks", {
+  defaultBlock: {
+    label: "default block",
+    value: "c",
+    options: {
+      original: "c",
+      lava: "l",
+      "lava flow": "f",
+      "cracked ice": "i",
+      sand: "s",
+      water: "w",
+      glass: "q",
+      grass: "m",
+      moss: "o",
+    },
+  },
+});
+
 
 
 
@@ -302,7 +341,7 @@ const { backgroundColor } = useControls({
               key={index}
               position={position.slice(0, 3)}
               blockType={position[3]}
-              material={position[4]}
+              material={position[4] === 'c' ? defaultBlock : position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}
             />

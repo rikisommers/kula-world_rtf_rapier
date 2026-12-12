@@ -47,6 +47,7 @@ function MainComponent() {
         { name: "leftward", keys: ["ArrowLeft", "KeyA"] },
         { name: "rightward", keys: ["ArrowRight", "KeyD"] },
         { name: "jump", keys: ["Space"] },
+        { name: "run", keys: ["ShiftLeft", "ShiftRight"] },
       ]}
     >
       <Canvas

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.idea/
+
+# Design working files
+# third-party reference images, not ours to publish
+design/moodboard/
+# regenerable from kula_assets.blend; the GLBs embed them
+design/blender/bakes/
+*.blend1
