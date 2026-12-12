@@ -41,6 +41,8 @@ const physicsOf = () => BALL_PHYSICS[useGame.getState().ball] ?? BALL_PHYSICS.sk
 
 const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the squash
 const LAND_SQUASH = 0.86; // height scale at the moment of landing
+const SLIDE_TIME = 0.12; // seconds per tile sliding over mud
+const MUD = "u"; // material code for mud blocks
 const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
 
 // Camera: the point it follows trails the ball on a spring (critically damped
@@ -155,6 +157,7 @@ export default function Player({ positions }) {
   const lastForwardDown = useRef(-Infinity);
   const pendingJump = useRef(null); // grace timer while jump waits for forward
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
+  const sliding = useRef(false); // sliding over mud: the ball doesn't spin
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -208,16 +211,23 @@ export default function Player({ positions }) {
   };
 
   // ---------------------------------------------------------------- level grid
-  // "x,y,z" -> block type. Exact lookups instead of raycasts.
+  // "x,y,z" -> block type / material code. Exact lookups instead of raycasts.
   const blocks = useRef(new Map());
+  const materials = useRef(new Map());
   useEffect(() => {
     const map = new Map();
-    positions.forEach(([x, y, z, type]) => map.set(gridKey({ x, y, z }), type));
+    const mats = new Map();
+    positions.forEach(([x, y, z, type, material]) => {
+      map.set(gridKey({ x, y, z }), type);
+      mats.set(gridKey({ x, y, z }), material);
+    });
     blocks.current = map;
+    materials.current = mats;
   }, [positions]);
 
   const hasBlock = (v) => blocks.current.has(gridKey(v));
   const blockType = (v) => blocks.current.get(gridKey(v));
+  const isMud = (v) => materials.current.get(gridKey(v)) === MUD;
 
   // ---------------------------------------------------------------- idle squash
   // Squash about the contact point: shorter and slightly wider, base fixed
@@ -258,6 +268,7 @@ export default function Player({ positions }) {
     snapToGrid(g);
     busy.current = false;
     rollTo.current = null;
+    sliding.current = false;
     timeline.current = null;
 
     const { up } = axesOf(g.quaternion);
@@ -266,6 +277,7 @@ export default function Player({ positions }) {
     const next = queued.current;
     queued.current = null;
     if (next) next();
+    else if (slide()) return; // resting on mud: slide on
     else if (!getKeys().forward) startIdle();
   };
 
@@ -278,6 +290,7 @@ export default function Player({ positions }) {
   };
 
   const reset = () => {
+    sliding.current = false;
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
     timeline.current?.kill();
@@ -324,6 +337,11 @@ export default function Player({ positions }) {
     const { fwd, up, right } = axesOf(g.quaternion);
     const pos = g.position.clone().round();
     const below = pos.clone().sub(up); // the block we stand on
+    // On mud the ball can't roll: it slides, and never climbs or rounds an edge
+    if (isMud(below)) {
+      slide();
+      return;
+    }
     const { forward, run } = getKeys();
     const pace = run ? 1 / (RUN_SPEED * physicsOf().runSpeed) : 1; // shorter tweens while running
     const ease = forward ? "none" : "power1.inOut"; // no slow-down between held steps
@@ -443,6 +461,85 @@ export default function Player({ positions }) {
     jump(intent);
   };
 
+  // After a jump or a mud throw: drop along -up onto whatever is below `to`,
+  // or fall out of the world and respawn. Returns the landing cell, or null.
+  const landOrFall = (tl, to, up) => {
+    const g = group.current;
+    const drop = dropDistance(to, up);
+    if (drop === null) {
+      const gone = to.clone().addScaledVector(up, -MAX_FALL_TILES);
+      tl.call(playFall).to(g.position, {
+        x: gone.x, y: gone.y, z: gone.z,
+        duration: 1,
+        ease: "power2.in",
+      });
+      tl.call(() => {
+        restart();
+        reset();
+      });
+      return null;
+    }
+    const land = to.clone().addScaledVector(up, -drop);
+    if (drop > 0) {
+      tl.to(g.position, {
+        x: land.x, y: land.y, z: land.z,
+        duration: 0.15 * Math.sqrt(drop),
+        ease: "power2.in",
+      });
+    }
+    tl.call(playLand);
+    addLandSquash(tl);
+    return land;
+  };
+
+  // ---------------------------------------------------------------- mud
+  // Resting on mud pulls the ball forward, tile by tile, without spinning,
+  // until it reaches a non-mud block. It can't roll round an edge or up a
+  // wall from mud: at the end of the path it is thrown out one space and
+  // drops onto whatever is below (or falls out of the world). A wall ahead
+  // just stops it. Returns false if there was nowhere to slide.
+  const slide = () => {
+    if (busy.current) return false;
+    const g = group.current;
+    const { fwd, up } = axesOf(g.quaternion);
+    const start = g.position.clone().round();
+    if (!isMud(start.clone().sub(up))) return false;
+
+    let cur = start.clone();
+    let thrown = false;
+    for (let i = 0; i < 64; i++) {
+      if (hasBlock(cur.clone().add(fwd))) break; // wall: stop
+      if (!hasBlock(cur.clone().sub(up).add(fwd))) {
+        thrown = true; // path ends: thrown out
+        break;
+      }
+      cur.add(fwd);
+      if (!isMud(cur.clone().sub(up))) break; // reached solid ground
+    }
+    const tiles = cur.distanceTo(start);
+    if (tiles < 0.5 && !thrown) return false;
+
+    const tl = begin();
+    sliding.current = true;
+    if (tiles > 0.5) {
+      tl.to(g.position, { x: cur.x, y: cur.y, z: cur.z, duration: tiles * SLIDE_TIME, ease: "none" });
+    }
+    if (thrown) {
+      const out = cur.clone().add(fwd);
+      const s = { t: 0 };
+      tl.to(s, {
+        t: 1,
+        duration: 0.22,
+        ease: "none",
+        onUpdate: () => g.position.lerpVectors(cur, out, s.t).addScaledVector(up, Math.sin(Math.PI * s.t * 0.5) * 0.25),
+      });
+      landOrFall(tl, out, up); // still no spin while it drops (finish/reset clear it)
+    } else {
+      addLandSquash(tl, 1 - (1 - LAND_SQUASH) * 0.4); // small bump as it stops
+    }
+    return true;
+  };
+
   const jump = (intent, cut = null) => {
     if (busy.current) {
       queued.current = () => jump(intent); // keep the keys held at press time
@@ -490,32 +587,8 @@ export default function Player({ positions }) {
       },
     });
 
-    const drop = dropDistance(to, up);
-    if (drop === null) {
-      // Nothing below: fall out of the world along our own gravity and respawn
-      const gone = to.clone().addScaledVector(up, -MAX_FALL_TILES);
-      tl.call(playFall).to(g.position, {
-        x: gone.x, y: gone.y, z: gone.z,
-        duration: 1,
-        ease: "power2.in",
-      });
-      tl.call(() => {
-        restart();
-        reset();
-      });
-      return;
-    }
-
-    const land = to.clone().addScaledVector(up, -drop);
-    if (drop > 0) {
-      tl.to(g.position, {
-        x: land.x, y: land.y, z: land.z,
-        duration: 0.15 * Math.sqrt(drop),
-        ease: "power2.in",
-      });
-    }
-    tl.call(playLand);
-    addLandSquash(tl);
+    const land = landOrFall(tl, to, up);
+    if (!land) return;
 
     // Ball-specific bounces, each a smaller hop with its own landing squash
     phys.bounces.forEach((h) => {
@@ -586,7 +659,7 @@ export default function Player({ positions }) {
     // Spin the ball by the distance travelled (skip teleports such as respawn)
     const moved = _worldPos.distanceTo(lastPosition.current);
     lastPosition.current.copy(_worldPos);
-    if (moved < 1) ball.current.rotation.x -= moved / BALL_RADIUS;
+    if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
 
     // Keep the Rapier collider on the ball
     body.current?.setNextKinematicTranslation(_worldPos);

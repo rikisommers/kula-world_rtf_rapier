@@ -41,9 +41,10 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
   const positions = [
 
     [0, -1, -4, "cube",'e', true], 
-    [0, -1, -5, "cube",'c'],
-    [0, -1, -6, "cube",'c'],
-    [0, -1, -7, "cube",'c'],  
+    // mud strip on the main path: slide from -5 to the solid tile at -8
+    [0, -1, -5, "cube",'u'],
+    [0, -1, -6, "cube",'u'],
+    [0, -1, -7, "cube",'u'],
     [0, -1, -8, "cube",'e',true],
     [0, -1, -9, "cube",'c'],
     [0, -1, -10, "cube",'c'],
@@ -124,6 +125,11 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [4, -1, -1, "cube",'q'],
     [4, -1, -2, "cube",'q'],
     [4, -1, -3, "cube",'q'],
+    // x=5 mud: roll on from the side and it slides off the end (thrown out)
+    [5, -1, 0, "cube",'u'],
+    [5, -1, -1, "cube",'u'],
+    [5, -1, -2, "cube",'u'],
+    [5, -1, -3, "cube",'u'],
     // x=-4 moss
     [-4, -1, 0, "cube",'o'],
     [-4, -1, -1, "cube",'o'],
@@ -285,9 +291,16 @@ const { defaultBlock } = useControls("blocks", {
       glass: "q",
       grass: "m",
       moss: "o",
+      mud: "u",
     },
   },
 });
+
+// Level with the default block applied, so physics (mud) and visuals agree.
+const levelPositions = useMemo(
+  () => positions.map((p) => (p[4] === "c" ? [...p.slice(0, 4), defaultBlock, ...p.slice(5)] : p)),
+  [defaultBlock] // eslint-disable-line react-hooks/exhaustive-deps
+);
 
 
 
@@ -316,7 +329,7 @@ const { defaultBlock } = useControls("blocks", {
 
 
   const setLevelBlocks = useGame((state) => state.setLevelBlocks);
-  useEffect(() => setLevelBlocks(positions), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setLevelBlocks(levelPositions), [levelPositions]);
 
   return (
     <Physics debug={true} gravity={gravityDirection} shadows>
@@ -326,7 +339,7 @@ const { defaultBlock } = useControls("blocks", {
       <Player
         objects={meshObjectsRef.current}
         blocks={blocks}
-        positions={positions}
+        positions={levelPositions}
       />
       <StatsGl />
 
@@ -339,12 +352,12 @@ const { defaultBlock } = useControls("blocks", {
 
       <Background />
       <group ref={level}>
-        {positions.map((position, index) => (
+        {levelPositions.map((position, index) => (
             <Block
               key={index}
               position={position.slice(0, 3)}
               blockType={position[3]}
-              material={position[4] === 'c' ? defaultBlock : position[4]}
+              material={position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}
             />
