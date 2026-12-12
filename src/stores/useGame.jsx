@@ -12,6 +12,12 @@ export const movementStateDict = {
 
 
 
+// Player position for the HUD map, written every frame by Player.
+// Kept outside zustand so it never triggers React re-renders.
+export const playerTracker = { x: 0, y: 0, z: 0, fx: 0, fz: -1 };
+
+export const BALLS = ["basketball", "tennis", "sky", "flower"];
+
 export default create(subscribeWithSelector((set) =>
 {
 
@@ -25,6 +31,22 @@ export default create(subscribeWithSelector((set) =>
         startTime: 0,
         endTime: 0,
         rotation: [0, 0, 0],
+
+        // ------------------------------ HUD
+        ball: BALLS[0],
+        points: 0,
+        secretsFound: 0,
+        keysFound: 0,
+        prizes: [false, false, false, false, false], // level prize slots
+        levelBlocks: [],
+
+        setBall: (ball) => set({ ball }),
+        cycleBall: (step) =>
+          set((state) => {
+            const i = BALLS.indexOf(state.ball);
+            return { ball: BALLS[(i + step + BALLS.length) % BALLS.length] };
+          }),
+        setLevelBlocks: (levelBlocks) => set({ levelBlocks }),
     
 
        
