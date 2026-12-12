@@ -18,7 +18,7 @@ const FLOOR_MODELS = {
   m: "./block-grass.glb",
   o: "./block-moss.glb",
   u: "./block-mud.glb",
-  k: "./block-ice-cracked.glb", // TEMP: slippery ice uses cracked ice until its material is picked
+  k: "./block-ice2.glb",
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
