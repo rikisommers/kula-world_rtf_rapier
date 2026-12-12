@@ -13,7 +13,7 @@ import { useGLTF } from "@react-three/drei";
 export const LONG_GRASS = "h"; // material code
 const BLADES_PER_FACE = 260;
 const FLOWERS_PER_FACE = 7;
-const BLADE_HEIGHT = [0.28, 0.5]; // min, max (ball radius is 0.5)
+const BLADE_HEIGHT = [0.14, 0.25]; // min, max (ball radius is 0.5)
 const FLOWER_HEIGHT = [0.35, 0.5];
 const BLADE_WIDTH = 0.5; // scale across the blade (1 = as modelled)
 const FLOWER_SIZE = 0.4;
