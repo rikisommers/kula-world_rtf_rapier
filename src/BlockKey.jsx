@@ -6,6 +6,7 @@ import { gsap } from "gsap";
 import { Sparkles } from "@react-three/drei";
 import { useGLTF } from "@react-three/drei";
 import { MeshReflectorMaterial } from "@react-three/drei/materials/MeshReflectorMaterial";
+import Pickup from "./Pickup.jsx";
 
 export default function BlockKey({
   position = [0, 0, 0],
@@ -35,22 +36,6 @@ export default function BlockKey({
     restitution={ 1 }
     friction={ 1  }
     position={ [ 0, 0, 0 ] }
-    onCollisionEnter={({ manifold, target, other }) => {
-      console.log(
-        "end",
-      // manifold.solverContactPoint(0),
-      );
-      restart()
-      if (other.rigidBodyObject) {
-        // console.log(
-        //   // this rigid body's Object3D
-        //   target.rigidBodyObject.name,
-        //   " collided with ",
-        //   // the other rigid body's Object3D
-        //   other.rigidBodyObject.name
-        // );
-      }
-    }}
     >
   
 
@@ -58,18 +43,7 @@ export default function BlockKey({
 
     <group position={position}>
 
-    <primitive
-       name="key"
-       position={[0, 1.5, 0]}
-       rotation={[1.5,0,0]}
-        receiveShadow // Add this line to enable shadow reception
-        castShadow // Add this line to enable casting shadows
-        object={key.scene.clone()} // Clone the scene for each instance
-        scale={0.15}
-        ref={keyRef} // Reference to the mesh for GSAP animation
-        
-        //  position={position}
-      />
+    <Pickup kind="key" object={key.scene} rotation={[1.5, 0, 0]} scale={0.15} offset={[0, 1.5, 0]} />
 
 <mesh 
   name="floor"
