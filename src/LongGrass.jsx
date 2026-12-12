@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
+import { useControls } from "leva";
 
 // Long grass + flowers on every exposed face of the level's long-grass blocks.
 // One tiny clump (9 triangles) and one flower (12 triangles) from grass.glb are
@@ -74,6 +75,14 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 
 export default function LongGrass({ positions }) {
+  // Level controls: size scales blade height and width, density the number of
+  // blades per face (1 = the defaults above). Flowers keep their size.
+  const { size, density } = useControls("long grass", {
+    size: { value: 1, min: 0.3, max: 2.5, step: 0.05 },
+    density: { value: 1, min: 0.1, max: 2.5, step: 0.05 },
+  });
+  const bladesPerFace = Math.max(1, Math.round(BLADES_PER_FACE * density));
+
   const { nodes } = useGLTF("./grass.glb");
   const blades = useRef();
   const flowers = useRef();
@@ -102,7 +111,7 @@ export default function LongGrass({ positions }) {
     return list;
   }, [positions]);
 
-  const bladeCount = faces.length * BLADES_PER_FACE;
+  const bladeCount = faces.length * bladesPerFace;
   const flowerCount = faces.length * FLOWERS_PER_FACE;
 
   useEffect(() => {
@@ -143,12 +152,12 @@ export default function LongGrass({ positions }) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     };
-    scatter(blades.current, BLADES_PER_FACE, BLADE_HEIGHT, GRASS_TINTS, BLADE_WIDTH, true);
+    scatter(blades.current, bladesPerFace, BLADE_HEIGHT.map((h) => h * size), GRASS_TINTS, BLADE_WIDTH * size, true);
     scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, FLOWER_SIZE, false);
     // per-instance colours were added after the first compile
     materials.blade.needsUpdate = true;
     materials.flower.needsUpdate = true;
-  }, [faces, materials]);
+  }, [faces, materials, bladesPerFace, size, bladeCount]);
 
   useFrame((_, delta) => {
     uniforms.uTime.value += delta;
