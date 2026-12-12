@@ -39,8 +39,8 @@ const BALL_PHYSICS = {
 };
 const physicsOf = () => BALL_PHYSICS[useGame.getState().ball] ?? BALL_PHYSICS.sky;
 
-const IDLE_SQUASH = 0.9; // idle breathing: height scale at the bottom of the squash
-const LAND_SQUASH = 0.72; // height scale at the moment of landing
+const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the squash
+const LAND_SQUASH = 0.86; // height scale at the moment of landing
 const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
 
 // Camera spring (critically damped is 2*sqrt(K); a bit less overshoots slightly)
