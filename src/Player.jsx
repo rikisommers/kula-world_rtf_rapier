@@ -32,8 +32,8 @@ const MAX_FALL_TILES = 12;
 // Per-ball handling. Multipliers on the base values above; bounces are the
 // little hops after a landing, each one lower than the last.
 const BALL_PHYSICS = {
-  basketball: { jumpHeight: 2, jumpTiles: 1, runSpeed: 1, bounces: [0.45, 0.18] },
-  tennis: { jumpHeight: 1, jumpTiles: 2, runSpeed: 2, bounces: [0.3] },
+  basketball: { jumpHeight: 2, jumpTiles: 1, runSpeed: 1, bounces: [] }, // e.g. [0.45, 0.18]
+  tennis: { jumpHeight: 1, jumpTiles: 2, runSpeed: 2, bounces: [] }, // e.g. [0.3]
   sky: { jumpHeight: 1, jumpTiles: 1, runSpeed: 1, bounces: [] },
   flower: { jumpHeight: 1, jumpTiles: 1, runSpeed: 1, bounces: [] },
 };
