@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
 import { useAudioControls } from "./Audio.jsx";
+import { useControls } from "leva";
 import Dust from "./Dust.jsx";
 import WarpTunnel from "./WarpTunnel.jsx";
 
@@ -246,7 +247,14 @@ export default function Player({ positions }) {
   const lastPosition = useRef(START_POSITION.clone());
   const dust = useRef();
   const tunnel = useRef();
-  const dustCell = useRef(""); // cell under the ball when dust was last checked
+  const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
+  // Level controls: density = particles per puff, size = particle size,
+  // frequency = puffs per tile rolled (1 = defaults)
+  const dustFx = useControls("dust cloud", {
+    density: { value: 1, min: 0, max: 3, step: 0.05 },
+    size: { value: 1, min: 0.3, max: 3, step: 0.05 },
+    frequency: { value: 1, min: 0.25, max: 4, step: 0.05 },
+  });
   const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
   const hiddenMeshes = useRef(new Set());
@@ -874,16 +882,20 @@ export default function Player({ positions }) {
     lastPosition.current.copy(_worldPos);
     if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
 
-    // Dust: when the ball rolls into a new cell on the ground, puff if the
-    // block under it is dusty (not while sliding, or in the air: landings
-    // puff from the jump code)
+    // Dust: rolling on dusty ground puffs every 1/frequency tiles (not while
+    // sliding, or in the air: landings puff from the jump code)
     {
       const { up } = axesOf(g.quaternion);
       const onGround = Math.abs(_tmp.copy(g.position).sub(_tmp2.copy(g.position).round()).dot(up)) < 0.08;
-      const cell = gridKey(_tmp.copy(g.position).round().sub(up));
-      if (cell !== dustCell.current) {
-        dustCell.current = cell;
-        if (onGround && !sliding.current) puffAt(g.position, up, 0.8);
+      const dusty = onGround && !sliding.current && moved < 1 && dustAt(_tmp.copy(g.position).round().sub(up)) > 0;
+      if (!dusty) dustTravel.current = 0;
+      else {
+        dustTravel.current += moved;
+        const every = 1 / dustFx.frequency;
+        if (dustTravel.current >= every) {
+          dustTravel.current -= every;
+          puffAt(g.position, up, 0.8);
+        }
       }
     }
 
@@ -950,7 +962,7 @@ export default function Player({ positions }) {
         </group>
       </group>
 
-      <Dust ref={dust} />
+      <Dust ref={dust} size={dustFx.size} density={dustFx.density} />
       <WarpTunnel ref={tunnel} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}

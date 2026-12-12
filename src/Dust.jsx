@@ -33,7 +33,10 @@ const fragmentShader = /* glsl */ `
 const _tan1 = new THREE.Vector3();
 const _tan2 = new THREE.Vector3();
 
-const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
+// size scales every particle, density the particles per puff (1 = defaults)
+const Dust = forwardRef(function Dust({ color = "#c9ad84", size: sizeScale = 1, density = 1 }, ref) {
+  const scale = useRef(sizeScale);
+  scale.current = sizeScale;
   const { points, pos, vel, age, size, alpha } = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(POOL * 3);
@@ -66,7 +69,7 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
   // puff(point, up axis, amount 0..2, optional direction to throw it)
   useImperativeHandle(ref, () => ({
     puff(at, up, amount = 1, back = null) {
-      const n = Math.round(12 * amount);
+      const n = Math.round(12 * amount * density);
       if (n <= 0) return;
       _tan1.set(1, 0, 0);
       if (Math.abs(up.x) > 0.9) _tan1.set(0, 0, 1);
@@ -109,7 +112,7 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
         pos[i * 3 + c] += vel[i * 3 + c] * dt;
         vel[i * 3 + c] *= drag;
       }
-      size[i] = 0.45 + t * 1.1;
+      size[i] = (0.45 + t * 1.1) * scale.current;
       alpha[i] = 0.9 * (1 - t) * Math.min(1, t * 8);
     }
     points.visible = live;

@@ -24,6 +24,7 @@ const FLOWER_SIZE = 0.4;
 const EDGE_BAND = 0.18;
 
 const GRASS_TINTS = ["#ffffff", "#e8f5c8", "#c9e0a0", "#f2efb0"].map((c) => new THREE.Color(c));
+const STALK_COLOR = new THREE.Color("#8fd45a"); // flower stalks: lighter than the blades
 const FLOWER_TINTS = ["#ffffff", "#ffd84a", "#7fb2ff", "#ff9fc8", "#ffffff"].map((c) => new THREE.Color(c));
 
 const FACES = [
@@ -42,9 +43,12 @@ const rng = (seed) => () => {
 // The root (height 0) never moves.
 const addWind = (material, uniforms) => {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `
       uniform float uTime;
+      uniform float uWindStrength;
+      uniform float uGust;
+      uniform vec2 uWindDir;
       ${shader.vertexShader}
     `.replace(
       "#include <project_vertex>",
@@ -56,9 +60,14 @@ const addWind = (material, uniforms) => {
       vec4 wpos = modelMatrix * mvPosition;
       float h = clamp(position.y, 0.0, 1.0);
       h *= h;
-      float sway = sin(uTime * 1.8 + wpos.x * 0.7 + wpos.z * 0.45) * 0.07
+      // waves travel along the wind; gusts are a slow swell on top that
+      // pushes everything further downwind
+      float along = dot(wpos.xz, uWindDir);
+      float sway = sin(uTime * 1.8 - along * 0.7 + wpos.x * 0.2) * 0.07
                  + sin(uTime * 3.1 + wpos.x * 2.3 - wpos.z * 1.7) * 0.02;
-      wpos.xz += vec2(sway, sway * 0.5) * h;
+      float gust = max(0.0, sin(uTime * 0.6 - along * 0.25)) * uGust * 0.12;
+      vec2 side = vec2(-uWindDir.y, uWindDir.x);
+      wpos.xz += (uWindDir * (sway + gust) + side * sway * 0.3) * uWindStrength * h;
       mvPosition = viewMatrix * wpos;
       gl_Position = projectionMatrix * mvPosition;
       `
@@ -77,16 +86,47 @@ const _dir = new THREE.Vector3();
 export default function LongGrass({ positions }) {
   // Level controls: size scales blade height and width, density the number of
   // blades per face (1 = the defaults above). Flowers keep their size.
-  const { size, density } = useControls("long grass", {
+  const { size, width, density } = useControls("long grass", {
     size: { value: 1, min: 0.3, max: 2.5, step: 0.05 },
+    width: { value: 1, min: 0.3, max: 3, step: 0.05 }, // blade width, on top of size
     density: { value: 1, min: 0.1, max: 2.5, step: 0.05 },
   });
   const bladesPerFace = Math.max(1, Math.round(BLADES_PER_FACE * density));
 
   const { nodes } = useGLTF("./grass.glb");
+  // The flower model's stalk is the same dark green as the blades: repaint
+  // its stalk vertices (green-dominant) lighter, on a copy of the geometry.
+  const flowerGeometry = useMemo(() => {
+    const geo = nodes.Flower.geometry.clone();
+    const col = geo.attributes.color;
+    for (let i = 0; i < col.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      if (g > r * 1.5 && g > b * 1.5) col.setXYZ(i, STALK_COLOR.r, STALK_COLOR.g, STALK_COLOR.b);
+    }
+    return geo;
+  }, [nodes]);
   const blades = useRef();
   const flowers = useRef();
-  const uniforms = useMemo(() => ({ uTime: { value: 0 } }), []);
+  const uniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uWindStrength: { value: 1 },
+      uGust: { value: 0 },
+      uWindDir: { value: new THREE.Vector2(1, 0) },
+    }),
+    []
+  );
+  // Wind: strength scales the sway, speed how fast it moves, gusts adds slow
+  // swells that lean the grass downwind, direction is a compass angle.
+  const wind = useControls("wind", {
+    strength: { value: 1, min: 0, max: 4, step: 0.05 },
+    speed: { value: 1, min: 0, max: 4, step: 0.05 },
+    gusts: { value: 0.5, min: 0, max: 3, step: 0.05 },
+    direction: { value: 0, min: 0, max: 360, step: 1 },
+  });
+  uniforms.uWindStrength.value = wind.strength;
+  uniforms.uGust.value = wind.gusts;
+  uniforms.uWindDir.value.set(Math.cos((wind.direction * Math.PI) / 180), Math.sin((wind.direction * Math.PI) / 180));
 
   const materials = useMemo(() => {
     const make = () => {
@@ -152,15 +192,15 @@ export default function LongGrass({ positions }) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     };
-    scatter(blades.current, bladesPerFace, BLADE_HEIGHT.map((h) => h * size), GRASS_TINTS, BLADE_WIDTH * size, true);
+    scatter(blades.current, bladesPerFace, BLADE_HEIGHT.map((h) => h * size), GRASS_TINTS, BLADE_WIDTH * size * width, true);
     scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, FLOWER_SIZE, false);
     // per-instance colours were added after the first compile
     materials.blade.needsUpdate = true;
     materials.flower.needsUpdate = true;
-  }, [faces, materials, bladesPerFace, size, bladeCount]);
+  }, [faces, materials, bladesPerFace, size, width, bladeCount]);
 
   useFrame((_, delta) => {
-    uniforms.uTime.value += delta;
+    uniforms.uTime.value += delta * wind.speed; // scaled step: changing speed doesn't jump
   });
 
   if (!faces.length) return null;
@@ -175,7 +215,7 @@ export default function LongGrass({ positions }) {
       <instancedMesh
         key={`f${flowerCount}`}
         ref={flowers}
-        args={[nodes.Flower.geometry, materials.flower, flowerCount]}
+        args={[flowerGeometry, materials.flower, flowerCount]}
         frustumCulled={false}
       />
     </>
