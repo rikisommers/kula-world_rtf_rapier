@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
 import { useAudioControls } from "./Audio.jsx";
+import Dust from "./Dust.jsx";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
 // unit "above" the block it stands on, where "above" is the ball's own up axis,
@@ -57,6 +58,14 @@ const CAM_STIFFNESS = 160;
 const CAM_DAMPING = 2 * Math.sqrt(CAM_STIFFNESS) * 0.85;
 const CAM_TURN_RATE = 9; // higher = orientation catches up faster
 const CAM_SNAP_DISTANCE = 2; // ball moved this far in one frame = teleport, snap
+// Dirt kicks up dust by default; any block can turn it on or off with the
+// level entry's options: [x, y, z, type, material, hasCoin, { dust: 0..2 }]
+const DUST_DEFAULT = { d: 1 };
+// Warp blocks send the ball to another warp block: the options' warpTo
+// [x, y, z] if given, otherwise the next warp block in the level (wrapping)
+const WARP = "v";
+const WARP_TIME = 0.75; // seconds to be sucked down (and again to come out)
+
 const START_POSITION = new THREE.Vector3(0, 0, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
 
@@ -87,6 +96,8 @@ const _sample = new THREE.Vector3();
 const _meshPos = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _acc = new THREE.Vector3();
+const _tmp = new THREE.Vector3();
+const _tmp2 = new THREE.Vector3();
 const _shadowPos = new THREE.Vector3();
 
 // Blob shadow: a soft radial falloff on a quad, cheaper than shadow maps.
@@ -169,6 +180,9 @@ export default function Player({ positions }) {
   const timeline = useRef(null);
   const idleTween = useRef(null);
   const lastPosition = useRef(START_POSITION.clone());
+  const dust = useRef();
+  const dustCell = useRef(""); // cell under the ball when dust was last checked
+  const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
   const hiddenMeshes = useRef(new Set());
 
@@ -219,20 +233,41 @@ export default function Player({ positions }) {
   // "x,y,z" -> block type / material code. Exact lookups instead of raycasts.
   const blocks = useRef(new Map());
   const materials = useRef(new Map());
+  const options = useRef(new Map()); // per-block options (7th level entry field)
+  const warpBlocks = useRef([]);
   useEffect(() => {
     const map = new Map();
     const mats = new Map();
-    positions.forEach(([x, y, z, type, material]) => {
-      map.set(gridKey({ x, y, z }), type);
-      mats.set(gridKey({ x, y, z }), material);
+    const opts = new Map();
+    const warps = [];
+    positions.forEach(([x, y, z, type, material, , options]) => {
+      const key = gridKey({ x, y, z });
+      map.set(key, type);
+      mats.set(key, material);
+      if (options) opts.set(key, options);
+      if (material === WARP) warps.push(new THREE.Vector3(x, y, z));
     });
     blocks.current = map;
     materials.current = mats;
+    options.current = opts;
+    warpBlocks.current = warps;
   }, [positions]);
 
   const hasBlock = (v) => blocks.current.has(gridKey(v));
   const blockType = (v) => blocks.current.get(gridKey(v));
   const slipperyAt = (v) => SLIPPERY[materials.current.get(gridKey(v))]; // settings or undefined
+  const dustAt = (v) => {
+    const key = gridKey(v);
+    return options.current.get(key)?.dust ?? DUST_DEFAULT[materials.current.get(key)] ?? 0;
+  };
+  // Puff of dust kicked up behind the ball if the block under it is dusty
+  // (behind, so the ball doesn't hide it from the camera)
+  const puffAt = (ballPos, up, scale = 1) => {
+    const amount = dustAt(ballPos.clone().round().sub(up)) * scale;
+    const { fwd } = axesOf(group.current.quaternion);
+    const at = ballPos.clone().addScaledVector(up, -BALL_RADIUS + 0.15).addScaledVector(fwd, -0.45);
+    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate());
+  };
 
   // ---------------------------------------------------------------- idle squash
   // Squash about the contact point: shorter and slightly wider, base fixed
@@ -277,7 +312,10 @@ export default function Player({ positions }) {
     timeline.current = null;
 
     const { up } = axesOf(g.quaternion);
-    if (blockType(g.position.clone().sub(up)) === "end") end();
+    const under = g.position.clone().sub(up);
+    if (blockType(under) === "end") end();
+    if (gridKey(under) !== warpedTo.current) warpedTo.current = "";
+    if (warp(under, up)) return;
 
     const next = queued.current;
     queued.current = null;
@@ -494,6 +532,7 @@ export default function Player({ positions }) {
       });
     }
     tl.call(playLand);
+    tl.call(() => puffAt(land, up, 1.6)); // landing on dirt kicks up more dust
     addLandSquash(tl);
     return land;
   };
@@ -555,6 +594,70 @@ export default function Player({ positions }) {
     } else {
       addLandSquash(tl, 1 - (1 - LAND_SQUASH) * 0.4); // small bump as it stops
     }
+    return true;
+  };
+
+  // ---------------------------------------------------------------- warp
+  // Resting on a warp block: the ball stretches tall and thin and twists as
+  // it's sucked down into the wormhole, then comes out of the target warp
+  // block the same way in reverse. Returns false if this isn't a warp.
+  const warp = (under, up) => {
+    if (materials.current.get(gridKey(under)) !== WARP) return false;
+    if (gridKey(under) === warpedTo.current) return false; // just came out here
+    const warps = warpBlocks.current;
+    const custom = options.current.get(gridKey(under))?.warpTo;
+    let target = custom ? new THREE.Vector3(...custom) : null;
+    if (!target) {
+      const i = warps.findIndex((w) => w.equals(under));
+      if (warps.length < 2 || i < 0) return false;
+      target = warps[(i + 1) % warps.length];
+    }
+    const g = group.current;
+    const k = squash.current;
+    const from = g.position.clone();
+    const to = target.clone().add(up); // keep the same up: arrive on its top face
+    const sink = 0.9;
+
+    const tl = begin();
+    idleTween.current?.kill();
+    sq.s = 1;
+    applySquash();
+    sliding.current = true; // no rolling spin while it moves
+    const w = { t: 0 };
+    const shape = () => {
+      const t = w.t;
+      k.scale.set(1 - 0.6 * t, 1 + 0.9 * t, 1 - 0.6 * t);
+      k.position.y = 0;
+      k.rotation.y = t * Math.PI * 6;
+    };
+    tl.to(w, {
+      t: 1,
+      duration: WARP_TIME,
+      ease: "power2.in",
+      onUpdate: () => {
+        shape();
+        g.position.copy(from).addScaledVector(up, -sink * w.t * w.t);
+      },
+    });
+    tl.call(() => {
+      g.position.copy(to).addScaledVector(up, -sink); // teleport (camera snaps)
+      warpedTo.current = gridKey(target);
+    });
+    tl.to(w, {
+      t: 0,
+      duration: WARP_TIME * 0.8,
+      ease: "power2.out",
+      onUpdate: () => {
+        shape();
+        g.position.copy(to).addScaledVector(up, -sink * w.t);
+      },
+    });
+    tl.call(() => {
+      k.rotation.y = 0;
+      sq.s = 1;
+      applySquash();
+    });
+    addLandSquash(tl);
     return true;
   };
 
@@ -679,6 +782,19 @@ export default function Player({ positions }) {
     lastPosition.current.copy(_worldPos);
     if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
 
+    // Dust: when the ball rolls into a new cell on the ground, puff if the
+    // block under it is dusty (not while sliding, or in the air: landings
+    // puff from the jump code)
+    {
+      const { up } = axesOf(g.quaternion);
+      const onGround = Math.abs(_tmp.copy(g.position).sub(_tmp2.copy(g.position).round()).dot(up)) < 0.08;
+      const cell = gridKey(_tmp.copy(g.position).round().sub(up));
+      if (cell !== dustCell.current) {
+        dustCell.current = cell;
+        if (onGround && !sliding.current) puffAt(g.position, up, 0.8);
+      }
+    }
+
     // Keep the Rapier collider on the ball
     body.current?.setNextKinematicTranslation(_worldPos);
     body.current?.setNextKinematicRotation(_worldQuat);
@@ -741,6 +857,8 @@ export default function Player({ positions }) {
           </group>
         </group>
       </group>
+
+      <Dust ref={dust} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}
       <mesh ref={shadow} geometry={shadowGeometry} material={shadowMaterial} renderOrder={1} />
