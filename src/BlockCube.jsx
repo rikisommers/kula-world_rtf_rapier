@@ -18,6 +18,7 @@ const FLOOR_MODELS = {
   m: "./block-grass.glb",
   o: "./block-moss.glb",
   u: "./block-mud.glb",
+  k: "./block-ice-cracked.glb", // TEMP: slippery ice uses cracked ice until its material is picked
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
@@ -99,6 +100,7 @@ export default function BlockCube({
     m: useGLTF(FLOOR_MODELS.m),
     o: useGLTF(FLOOR_MODELS.o),
     u: useGLTF(FLOOR_MODELS.u),
+    k: useGLTF(FLOOR_MODELS.k),
   };
 
 
@@ -229,7 +231,8 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'q': // frosted green glass
     case 'm': // grass meadow with flowers
     case 'o': // moss
-    case 'u': { // mud (slides the player; see Player.jsx)
+    case 'u': // mud (slides the player; see SLIPPERY in Player.jsx)
+    case 'k': { // slippery ice (slides the player)
       const h = blockHash(position);
       childElement = (
         <primitive

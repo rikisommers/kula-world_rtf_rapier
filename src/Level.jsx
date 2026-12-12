@@ -135,6 +135,11 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [-4, -1, -1, "cube",'o'],
     [-4, -1, -2, "cube",'o'],
     [-4, -1, -3, "cube",'o'],
+    // x=-5 slippery ice: roll on from the side and it slides off the end
+    [-5, -1, 0, "cube",'k'],
+    [-5, -1, -1, "cube",'k'],
+    [-5, -1, -2, "cube",'k'],
+    [-5, -1, -3, "cube",'k'],
 
     // end
     [-2, -1, 0, "cube",'f'],
@@ -292,6 +297,7 @@ const { defaultBlock } = useControls("blocks", {
       grass: "m",
       moss: "o",
       mud: "u",
+      "slippery ice": "k",
     },
   },
 });

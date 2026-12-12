@@ -41,8 +41,13 @@ const physicsOf = () => BALL_PHYSICS[useGame.getState().ball] ?? BALL_PHYSICS.sk
 
 const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the squash
 const LAND_SQUASH = 0.86; // height scale at the moment of landing
-const SLIDE_TIME = 0.12; // seconds per tile sliding over mud
-const MUD = "u"; // material code for mud blocks
+// Slippery blocks, by material code. Each has its own settings so they can
+// be tuned separately: tileTime = seconds per tile (higher = slower),
+// throwHeight = arc when thrown off the end of a path.
+const SLIPPERY = {
+  u: { name: "mud", tileTime: 0.22, throwHeight: 0.2 },
+  k: { name: "slippery ice", tileTime: 0.18, throwHeight: 0.3 },
+};
 const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
 
 // Camera: the point it follows trails the ball on a spring (critically damped
@@ -227,7 +232,7 @@ export default function Player({ positions }) {
 
   const hasBlock = (v) => blocks.current.has(gridKey(v));
   const blockType = (v) => blocks.current.get(gridKey(v));
-  const isMud = (v) => materials.current.get(gridKey(v)) === MUD;
+  const slipperyAt = (v) => SLIPPERY[materials.current.get(gridKey(v))]; // settings or undefined
 
   // ---------------------------------------------------------------- idle squash
   // Squash about the contact point: shorter and slightly wider, base fixed
@@ -337,8 +342,9 @@ export default function Player({ positions }) {
     const { fwd, up, right } = axesOf(g.quaternion);
     const pos = g.position.clone().round();
     const below = pos.clone().sub(up); // the block we stand on
-    // On mud the ball can't roll: it slides, and never climbs or rounds an edge
-    if (isMud(below)) {
+    // On mud / slippery ice the ball can't roll: it slides, and never climbs
+    // or rounds an edge
+    if (slipperyAt(below)) {
       slide();
       return;
     }
@@ -492,46 +498,58 @@ export default function Player({ positions }) {
     return land;
   };
 
-  // ---------------------------------------------------------------- mud
-  // Resting on mud pulls the ball forward, tile by tile, without spinning,
-  // until it reaches a non-mud block. It can't roll round an edge or up a
-  // wall from mud: at the end of the path it is thrown out one space and
+  // ---------------------------------------------------------------- mud / slippery ice
+  // Resting on a slippery block pulls the ball forward, tile by tile, without
+  // spinning, until it reaches a normal block. It can't roll round an edge or
+  // up a wall from one: at the end of the path it is thrown out one space and
   // drops onto whatever is below (or falls out of the world). A wall ahead
-  // just stops it. Returns false if there was nowhere to slide.
+  // just stops it. Each tile takes the tileTime of the block it slides over.
+  // Returns false if there was nowhere to slide.
   const slide = () => {
     if (busy.current) return false;
     const g = group.current;
     const { fwd, up } = axesOf(g.quaternion);
     const start = g.position.clone().round();
-    if (!isMud(start.clone().sub(up))) return false;
+    let surface = slipperyAt(start.clone().sub(up));
+    if (!surface) return false;
 
+    const tl = begin();
     let cur = start.clone();
     let thrown = false;
+    let tiles = 0;
     for (let i = 0; i < 64; i++) {
       if (hasBlock(cur.clone().add(fwd))) break; // wall: stop
       if (!hasBlock(cur.clone().sub(up).add(fwd))) {
         thrown = true; // path ends: thrown out
         break;
       }
-      cur.add(fwd);
-      if (!isMud(cur.clone().sub(up))) break; // reached solid ground
+      const next = cur.clone().add(fwd);
+      tl.to(g.position, { x: next.x, y: next.y, z: next.z, duration: surface.tileTime, ease: "none" });
+      cur = next;
+      tiles++;
+      const under = slipperyAt(cur.clone().sub(up));
+      if (!under) break; // reached solid ground
+      surface = under;
     }
-    const tiles = cur.distanceTo(start);
-    if (tiles < 0.5 && !thrown) return false;
+    if (!tiles && !thrown) {
+      tl.kill();
+      busy.current = false;
+      timeline.current = null;
+      startIdle(); // begin() stopped it
+      return false;
+    }
 
-    const tl = begin();
     sliding.current = true;
-    if (tiles > 0.5) {
-      tl.to(g.position, { x: cur.x, y: cur.y, z: cur.z, duration: tiles * SLIDE_TIME, ease: "none" });
-    }
     if (thrown) {
+      const from = cur.clone();
       const out = cur.clone().add(fwd);
       const s = { t: 0 };
       tl.to(s, {
         t: 1,
-        duration: 0.22,
+        duration: surface.tileTime * 1.8,
         ease: "none",
-        onUpdate: () => g.position.lerpVectors(cur, out, s.t).addScaledVector(up, Math.sin(Math.PI * s.t * 0.5) * 0.25),
+        onUpdate: () =>
+          g.position.lerpVectors(from, out, s.t).addScaledVector(up, Math.sin(Math.PI * s.t * 0.5) * surface.throwHeight),
       });
       landOrFall(tl, out, up); // still no spin while it drops (finish/reset clear it)
     } else {
