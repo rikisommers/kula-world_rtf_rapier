@@ -17,6 +17,10 @@ const BLADE_HEIGHT = [0.2, 0.35]; // min, max (ball radius is 0.5)
 const FLOWER_HEIGHT = [0.35, 0.5];
 const BLADE_WIDTH = 0.5; // scale across the blade (1 = as modelled)
 const FLOWER_SIZE = 0.4;
+// Round over the edges: within this distance of an edge whose other face is
+// also grassy, blades lean outward (up to 45° at the edge), so the grass on the
+// two faces meets and wraps the corner instead of leaving a bald strip.
+const EDGE_BAND = 0.18;
 
 const GRASS_TINTS = ["#ffffff", "#e8f5c8", "#c9e0a0", "#f2efb0"].map((c) => new THREE.Color(c));
 const FLOWER_TINTS = ["#ffffff", "#ffd84a", "#7fb2ff", "#ff9fc8", "#ffffff"].map((c) => new THREE.Color(c));
@@ -67,6 +71,7 @@ const _spin = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
 
 export default function LongGrass({ positions }) {
   const { nodes } = useGLTF("./grass.glb");
@@ -89,8 +94,9 @@ export default function LongGrass({ positions }) {
     const list = [];
     positions.forEach(([x, y, z, , material]) => {
       if (material !== LONG_GRASS) return;
+      const open = FACES.filter((n) => !occupied.has(`${x + n.x},${y + n.y},${z + n.z}`));
       FACES.forEach((n, i) => {
-        if (!occupied.has(`${x + n.x},${y + n.y},${z + n.z}`)) list.push({ x, y, z, n, seed: x * 73856093 ^ y * 19349663 ^ z * 83492791 ^ i });
+        if (open.includes(n)) list.push({ x, y, z, n, open, seed: x * 73856093 ^ y * 19349663 ^ z * 83492791 ^ i });
       });
     });
     return list;
@@ -100,19 +106,30 @@ export default function LongGrass({ positions }) {
   const flowerCount = faces.length * FLOWERS_PER_FACE;
 
   useEffect(() => {
-    const scatter = (mesh, perFace, [hMin, hMax], tints, width) => {
+    const scatter = (mesh, perFace, [hMin, hMax], tints, width, roundEdges) => {
       if (!mesh) return;
       let i = 0;
-      faces.forEach(({ x, y, z, n, seed }) => {
+      faces.forEach(({ x, y, z, n, open, seed }) => {
         const rand = rng(seed + perFace);
-        _q.setFromUnitVectors(_up, n);
         // two axes across the face
         const a = Math.abs(n.y) > 0.5 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
         const b = new THREE.Vector3().crossVectors(n, a);
+        // which of the four edges have grass on the other side too
+        const openA = open.some((f) => f.equals(a)), openNA = open.some((f) => f.x === -a.x && f.y === -a.y && f.z === -a.z);
+        const openB = open.some((f) => f.equals(b)), openNB = open.some((f) => f.x === -b.x && f.y === -b.y && f.z === -b.z);
+        const lean = (t, plus, minus) => {
+          const d = Math.abs(t) - (0.5 - EDGE_BAND);
+          if (d <= 0 || !(t > 0 ? plus : minus)) return 0;
+          return Math.sign(t) * (d / EDGE_BAND); // 0 inside the band edge -> ±1 at the edge
+        };
         for (let k = 0; k < perFace; k++) {
-          const u = (rand() - 0.5) * 0.94;
-          const v = (rand() - 0.5) * 0.94;
+          const spread = roundEdges ? 1 : 0.84; // flowers stay upright, in from the edge
+          const u = (rand() - 0.5) * spread;
+          const v = (rand() - 0.5) * spread;
           _p.set(x, y, z).addScaledVector(n, 0.5).addScaledVector(a, u).addScaledVector(b, v);
+          _dir.copy(n);
+          if (roundEdges) _dir.addScaledVector(a, lean(u, openA, openNA)).addScaledVector(b, lean(v, openB, openNB)).normalize();
+          _q.setFromUnitVectors(_up, _dir);
           _spin.setFromAxisAngle(_up, rand() * Math.PI * 2);
           const h = hMin + rand() * (hMax - hMin);
           _s.set(width, h, width);
@@ -126,8 +143,8 @@ export default function LongGrass({ positions }) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     };
-    scatter(blades.current, BLADES_PER_FACE, BLADE_HEIGHT, GRASS_TINTS, BLADE_WIDTH);
-    scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, FLOWER_SIZE);
+    scatter(blades.current, BLADES_PER_FACE, BLADE_HEIGHT, GRASS_TINTS, BLADE_WIDTH, true);
+    scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, FLOWER_SIZE, false);
     // per-instance colours were added after the first compile
     materials.blade.needsUpdate = true;
     materials.flower.needsUpdate = true;
