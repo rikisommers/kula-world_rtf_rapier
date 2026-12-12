@@ -43,9 +43,13 @@ const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the s
 const LAND_SQUASH = 0.86; // height scale at the moment of landing
 const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
 
-// Camera spring (critically damped is 2*sqrt(K); a bit less overshoots slightly)
+// Camera: the point it follows trails the ball on a spring (critically damped
+// is 2*sqrt(K); a bit less overshoots slightly), and its orientation eases
+// toward the ball's, so turns, edges and walls swing round the ball.
 const CAM_STIFFNESS = 160;
 const CAM_DAMPING = 2 * Math.sqrt(CAM_STIFFNESS) * 0.85;
+const CAM_TURN_RATE = 9; // higher = orientation catches up faster
+const CAM_SNAP_DISTANCE = 2; // ball moved this far in one frame = teleport, snap
 const START_POSITION = new THREE.Vector3(0, 0, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
 
@@ -75,7 +79,6 @@ const _toBall = new THREE.Vector3();
 const _sample = new THREE.Vector3();
 const _meshPos = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
-const _upTarget = new THREE.Vector3();
 const _acc = new THREE.Vector3();
 const _shadowPos = new THREE.Vector3();
 
@@ -146,10 +149,9 @@ export default function Player({ positions }) {
   const squash = useRef(); // scales from the ball's base so it never floats
   const shadow = useRef();
   const sq = useRef({ s: 1 }).current; // current squash amount, 1 = round
-  const camPos = useRef(null);
-  const camVel = useRef(new THREE.Vector3());
-  const camUp = useRef(new THREE.Vector3(0, 1, 0));
-  const camUpVel = useRef(new THREE.Vector3());
+  const camFollow = useRef(null); // point the camera trails (springs toward the ball)
+  const camFollowVel = useRef(new THREE.Vector3());
+  const camQuat = useRef(new THREE.Quaternion()); // eased camera orientation
   const lastForwardDown = useRef(-Infinity);
   const pendingJump = useRef(null); // grace timer while jump waits for forward
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
@@ -289,7 +291,7 @@ export default function Player({ positions }) {
     g.scale.set(1, 1, 1);
     sq.s = 1;
     applySquash();
-    camPos.current = null; // snap the camera on respawn
+    camFollow.current = null; // snap the camera on respawn
     lastPosition.current.copy(START_POSITION);
     startIdle();
   };
@@ -590,25 +592,26 @@ export default function Player({ positions }) {
     body.current?.setNextKinematicTranslation(_worldPos);
     body.current?.setNextKinematicRotation(_worldQuat);
 
-    // Camera: behind and above in the ball's frame, up = -gravity. Position
-    // and up follow springs, so wall and edge transitions swing smoothly.
-    _camTarget.copy(CAMERA_OFFSET).applyQuaternion(_worldQuat).add(_worldPos);
-    _upTarget.set(0, 1, 0).applyQuaternion(_worldQuat);
-    if (!camPos.current || camPos.current.distanceTo(_camTarget) > 4) {
-      camPos.current = _camTarget.clone();
-      camVel.current.set(0, 0, 0);
-      camUp.current.copy(_upTarget);
-      camUpVel.current.set(0, 0, 0);
+    // Camera: behind and above in the ball's frame, up = -gravity. The
+    // followed point springs after the ball; the orientation eases toward the
+    // ball's, so the offset swings round it on turns instead of cutting across.
+    // Only a real teleport (respawn) snaps.
+    if (!camFollow.current || moved > CAM_SNAP_DISTANCE) {
+      camFollow.current = _worldPos.clone();
+      camFollowVel.current.set(0, 0, 0);
+      camQuat.current.copy(_worldQuat);
     }
-    const spring = (pos, vel, target) => {
-      _acc.subVectors(target, pos).multiplyScalar(CAM_STIFFNESS).addScaledVector(vel, -CAM_DAMPING);
-      vel.addScaledVector(_acc, dt);
-      pos.addScaledVector(vel, dt);
-    };
-    spring(camPos.current, camVel.current, _camTarget);
-    spring(camUp.current, camUpVel.current, _upTarget);
-    state.camera.position.copy(camPos.current);
-    state.camera.up.copy(camUp.current).normalize();
+    _acc
+      .subVectors(_worldPos, camFollow.current)
+      .multiplyScalar(CAM_STIFFNESS)
+      .addScaledVector(camFollowVel.current, -CAM_DAMPING);
+    camFollowVel.current.addScaledVector(_acc, dt);
+    camFollow.current.addScaledVector(camFollowVel.current, dt);
+    camQuat.current.slerp(_worldQuat, 1 - Math.exp(-CAM_TURN_RATE * dt));
+
+    _camTarget.copy(CAMERA_OFFSET).applyQuaternion(camQuat.current).add(camFollow.current);
+    state.camera.position.copy(_camTarget);
+    state.camera.up.set(0, 1, 0).applyQuaternion(camQuat.current);
     state.camera.lookAt(_worldPos);
 
     // Blob shadow on the floor below, along the ball's own gravity
