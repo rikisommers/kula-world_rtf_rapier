@@ -64,7 +64,67 @@ const DUST_DEFAULT = { d: 1 };
 // Warp blocks send the ball to another warp block: the options' warpTo
 // [x, y, z] if given, otherwise the next warp block in the level (wrapping)
 const WARP = "v";
-const WARP_TIME = 0.75; // seconds to be sucked down (and again to come out)
+const WARP_TIME = 0.9; // seconds to be sucked down (and again to come out)
+
+// Warp look on the ball, done in its vertex shader so the mesh stays simple:
+// the bottom tapers to a point and corkscrews (more twist lower down), and it
+// fades out as it nears the block's surface. uWarp 0 = normal ball.
+const warpUniforms = {
+  uWarp: { value: 0 },
+  uCenter: { value: new THREE.Vector3() },
+  uUp: { value: new THREE.Vector3(0, 1, 0) },
+  uSurface: { value: new THREE.Vector3() }, // a point on the warp block's face
+};
+const addWarpShader = (material) => {
+  if (material.userData.warpShader) return;
+  material.userData.warpShader = true;
+  material.transparent = true; // for the fade; alpha stays 1 the rest of the time
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, warpUniforms);
+    shader.vertexShader = `
+      uniform float uWarp;
+      uniform vec3 uCenter;
+      uniform vec3 uUp;
+      uniform vec3 uSurface;
+      varying float vWarpH;
+      ${shader.vertexShader}
+    `.replace(
+      "#include <project_vertex>",
+      /* glsl */ `
+      vec4 wpos = modelMatrix * vec4(transformed, 1.0);
+      if (uWarp > 0.0) {
+        vec3 rel = wpos.xyz - uCenter;
+        float along = dot(rel, uUp);
+        vec3 radial = rel - uUp * along;
+        float below = clamp(-along / ${BALL_RADIUS.toFixed(2)}, 0.0, 1.0); // 0 centre .. 1 bottom
+        float taper = 1.0 - uWarp * (0.2 + 0.75 * below);   // the bottom pinches most
+        float ang = uWarp * (1.0 + below * 6.0);             // twists more lower down
+        radial = radial * cos(ang) + cross(uUp, radial) * sin(ang);
+        along -= uWarp * below * 0.45;                        // drawn down into a point
+        wpos.xyz = uCenter + uUp * along + radial * taper;
+      }
+      vWarpH = dot(wpos.xyz - uSurface, uUp);
+      vec4 mvPosition = viewMatrix * wpos;
+      gl_Position = projectionMatrix * mvPosition;
+      `
+    );
+    shader.fragmentShader = `
+      uniform float uWarp;
+      varying float vWarpH;
+      ${shader.fragmentShader}
+    `.replace(
+      "#include <dithering_fragment>",
+      /* glsl */ `
+      #include <dithering_fragment>
+      if (uWarp > 0.0) {
+        if (vWarpH < 0.0) discard;
+        gl_FragColor.a *= mix(1.0, smoothstep(0.0, 0.45, vWarpH), uWarp);
+      }
+      `
+    );
+  };
+  material.needsUpdate = true;
+};
 
 const START_POSITION = new THREE.Vector3(0, 0, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
@@ -156,7 +216,11 @@ export default function Player({ positions }) {
   const ballSkin = useMemo(() => {
     const gltf = ballSkins[ballChoice];
     if (!gltf) return null;
-    gltf.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      [].concat(o.material).forEach(addWarpShader);
+    });
     return gltf.scene;
   }, [ballChoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [subscribeKeys, getKeys] = useKeyboardControls();
@@ -334,6 +398,8 @@ export default function Player({ positions }) {
 
   const reset = () => {
     sliding.current = false;
+    warpUniforms.uWarp.value = 0;
+    if (squash.current) squash.current.rotation.y = 0;
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
     timeline.current?.kill();
@@ -616,44 +682,43 @@ export default function Player({ positions }) {
     const k = squash.current;
     const from = g.position.clone();
     const to = target.clone().add(up); // keep the same up: arrive on its top face
-    const sink = 0.9;
 
+    const sink = 1.05; // centre goes this far down: the whole ball is below the face
     const tl = begin();
     idleTween.current?.kill();
     sq.s = 1;
     applySquash();
     sliding.current = true; // no rolling spin while it moves
+    const fx = warpUniforms;
+    fx.uUp.value.copy(up);
+    fx.uSurface.value.copy(under).addScaledVector(up, 0.5);
     const w = { t: 0 };
-    const shape = () => {
-      const t = w.t;
-      k.scale.set(1 - 0.6 * t, 1 + 0.9 * t, 1 - 0.6 * t);
-      k.position.y = 0;
-      k.rotation.y = t * Math.PI * 6;
+    const shape = (base, depth) => {
+      k.rotation.y = w.t * Math.PI * 4; // spin with the corkscrew
+      fx.uWarp.value = w.t;
+      g.position.copy(base).addScaledVector(up, -sink * depth);
+      fx.uCenter.value.copy(g.position);
     };
     tl.to(w, {
       t: 1,
       duration: WARP_TIME,
       ease: "power2.in",
-      onUpdate: () => {
-        shape();
-        g.position.copy(from).addScaledVector(up, -sink * w.t * w.t);
-      },
+      onUpdate: () => shape(from, w.t * w.t),
     });
     tl.call(() => {
       g.position.copy(to).addScaledVector(up, -sink); // teleport (camera snaps)
+      fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
       warpedTo.current = gridKey(target);
     });
     tl.to(w, {
       t: 0,
       duration: WARP_TIME * 0.8,
       ease: "power2.out",
-      onUpdate: () => {
-        shape();
-        g.position.copy(to).addScaledVector(up, -sink * w.t);
-      },
+      onUpdate: () => shape(to, w.t),
     });
     tl.call(() => {
       k.rotation.y = 0;
+      fx.uWarp.value = 0;
       sq.s = 1;
       applySquash();
     });
