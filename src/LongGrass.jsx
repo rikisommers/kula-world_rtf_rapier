@@ -2,20 +2,21 @@ import * as THREE from "three";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
-import { playerTracker } from "./stores/useGame.jsx";
 
 // Long grass + flowers on every exposed face of the level's long-grass blocks.
 // One tiny clump (9 triangles) and one flower (12 triangles) from grass.glb are
 // drawn as two InstancedMeshes: two draw calls for the whole level, however
-// many blocks. Wind and the ball pushing blades aside happen in the vertex
-// shader, so nothing is updated on the CPU per frame except two uniforms.
+// many blocks. The wind happens in the vertex shader, so nothing is updated
+// on the CPU per frame except one uniform. The ball doesn't part the grass:
+// it sinks into it and gets a bit lost.
 
 export const LONG_GRASS = "h"; // material code
-const BLADES_PER_FACE = 140;
+const BLADES_PER_FACE = 260;
 const FLOWERS_PER_FACE = 7;
 const BLADE_HEIGHT = [0.28, 0.5]; // min, max (ball radius is 0.5)
 const FLOWER_HEIGHT = [0.35, 0.5];
-const PUSH_RADIUS = 0.8; // blades within this of the ball's centre bend away
+const BLADE_WIDTH = 0.5; // scale across the blade (1 = as modelled)
+const FLOWER_SIZE = 0.4;
 
 const GRASS_TINTS = ["#ffffff", "#e8f5c8", "#c9e0a0", "#f2efb0"].map((c) => new THREE.Color(c));
 const FLOWER_TINTS = ["#ffffff", "#ffd84a", "#7fb2ff", "#ff9fc8", "#ffffff"].map((c) => new THREE.Color(c));
@@ -33,14 +34,12 @@ const rng = (seed) => () => {
 };
 
 // Bend the instances in world space: wind sways the upper part, and blades
-// near the ball are pushed away from it. The root (height 0) never moves.
+// The root (height 0) never moves.
 const addWind = (material, uniforms) => {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uBall = uniforms.uBall;
     shader.vertexShader = `
       uniform float uTime;
-      uniform vec3 uBall;
       ${shader.vertexShader}
     `.replace(
       "#include <project_vertex>",
@@ -55,10 +54,6 @@ const addWind = (material, uniforms) => {
       float sway = sin(uTime * 1.8 + wpos.x * 0.7 + wpos.z * 0.45) * 0.07
                  + sin(uTime * 3.1 + wpos.x * 2.3 - wpos.z * 1.7) * 0.02;
       wpos.xz += vec2(sway, sway * 0.5) * h;
-      vec3 away = wpos.xyz - uBall;
-      float dist = length(away);
-      float push = (1.0 - smoothstep(0.3, ${PUSH_RADIUS.toFixed(2)}, dist)) * h;
-      wpos.xyz += away / max(dist, 1e-3) * push * 0.4;
       mvPosition = viewMatrix * wpos;
       gl_Position = projectionMatrix * mvPosition;
       `
@@ -77,7 +72,7 @@ export default function LongGrass({ positions }) {
   const { nodes } = useGLTF("./grass.glb");
   const blades = useRef();
   const flowers = useRef();
-  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uBall: { value: new THREE.Vector3() } }), []);
+  const uniforms = useMemo(() => ({ uTime: { value: 0 } }), []);
 
   const materials = useMemo(() => {
     const make = () => {
@@ -131,8 +126,8 @@ export default function LongGrass({ positions }) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     };
-    scatter(blades.current, BLADES_PER_FACE, BLADE_HEIGHT, GRASS_TINTS, 1);
-    scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, 0.55);
+    scatter(blades.current, BLADES_PER_FACE, BLADE_HEIGHT, GRASS_TINTS, BLADE_WIDTH);
+    scatter(flowers.current, FLOWERS_PER_FACE, FLOWER_HEIGHT, FLOWER_TINTS, FLOWER_SIZE);
     // per-instance colours were added after the first compile
     materials.blade.needsUpdate = true;
     materials.flower.needsUpdate = true;
@@ -140,7 +135,6 @@ export default function LongGrass({ positions }) {
 
   useFrame((_, delta) => {
     uniforms.uTime.value += delta;
-    uniforms.uBall.value.set(playerTracker.x, playerTracker.y, playerTracker.z);
   });
 
   if (!faces.length) return null;
