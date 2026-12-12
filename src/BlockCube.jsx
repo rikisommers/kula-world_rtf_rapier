@@ -2,6 +2,7 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import WarpPortal from "./WarpPortal.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -32,8 +33,8 @@ Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 // Every face of a baked block is different, so turning the cube shows a different
 // face on top. The 24 cube orientations = 6 faces up x 4 spins about Y.
 // Blocks whose top face is special keep it on top and only spin about the
-// vertical axis (the first 4 orientations): warp's wormhole, tarmac's lines
-const TOP_UP = { v: true, t: true };
+// vertical axis (the first 4 orientations): warp's portal
+const TOP_UP = { v: true };
 
 const ORIENTATIONS = (() => {
   const faceUp = [
@@ -250,11 +251,10 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'u': // mud (slides the player; see SLIPPERY in Player.jsx)
     case 'k': // slippery ice (slides the player)
     case 'd': // dirt road (dust puffs; see DUST_DEFAULT in Player.jsx)
-    case 't': // tarmac court
+    case 't': // tarmac (worn road, tar-sealed cracks)
     case 'r': // random (glitch barcode)
     case 'n': // wood (engraved panel)
-    case 'h': // long grass (base block; blades are instanced in LongGrass.jsx)
-    case 'v': { // warp (wormhole on top; see warp() in Player.jsx)
+    case 'h': { // long grass (base block; blades are instanced in LongGrass.jsx)
       const h = blockHash(position);
       childElement = (
         <primitive
@@ -265,6 +265,9 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
       );
       break;
     }
+    case 'v': // warp: swirling portal shader (see WarpPortal.jsx, warp() in Player.jsx)
+      childElement = <WarpPortal model={floorModels.v} />;
+      break;
     default:
       // Handle default case or invalid material type
       console.warn(`Invalid material type: ${material}`);
