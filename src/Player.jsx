@@ -72,6 +72,7 @@ const WARP = "v";
 // fades out as it nears the block's surface. uWarp 0 = normal ball.
 const warpUniforms = {
   uWarp: { value: 0 },
+  uStretch: { value: 0 }, // 0..1 spaghettified into the hole ("stretch" warp)
   uCenter: { value: new THREE.Vector3() },
   uUp: { value: new THREE.Vector3(0, 1, 0) },
   uSurface: { value: new THREE.Vector3() }, // a point on the warp block's face
@@ -84,6 +85,7 @@ const addWarpShader = (material) => {
     Object.assign(shader.uniforms, warpUniforms);
     shader.vertexShader = `
       uniform float uWarp;
+      uniform float uStretch;
       uniform vec3 uCenter;
       uniform vec3 uUp;
       uniform vec3 uSurface;
@@ -93,6 +95,17 @@ const addWarpShader = (material) => {
       "#include <project_vertex>",
       /* glsl */ `
       vec4 wpos = modelMatrix * vec4(transformed, 1.0);
+      if (uStretch > 0.0) {
+        // spaghettified by the wormhole: long and thin along up, the bottom
+        // (nearest the hole) pulled furthest and thinnest
+        vec3 rel = wpos.xyz - uCenter;
+        float along = dot(rel, uUp);
+        vec3 radial = rel - uUp * along;
+        float b = clamp(0.5 - along / ${(2 * BALL_RADIUS).toFixed(2)}, 0.0, 1.0); // 0 top .. 1 bottom
+        along = along * (1.0 + 1.8 * uStretch) - uStretch * b * b * ${(2 * BALL_RADIUS).toFixed(2)};
+        radial *= (1.0 - 0.6 * uStretch) * (1.0 - 0.7 * uStretch * b);
+        wpos.xyz = uCenter + uUp * along + radial;
+      }
       if (uWarp > 0.0) {
         vec3 rel = wpos.xyz - uCenter;
         float along = dot(rel, uUp);
@@ -256,6 +269,13 @@ export default function Player({ positions }) {
     frequency: { value: d.frequency, min: 0.25, max: 4, step: 0.05 },
     color: d.color,
   });
+  // Warp animation: "stretch" = spaghettified into the hole and out of the
+  // other one instantly; "tube ride" = rides a glowing tube between them
+  const { animation: warpAnimation } = useControls("warp", {
+    animation: { options: ["stretch", "tube ride"] },
+  });
+  const warpAnim = useRef(warpAnimation);
+  warpAnim.current = warpAnimation;
   const dustLooks = {
     d: useControls("dust: dirt", dustControls({ density: 1, size: 1, frequency: 1, color: "#c9ad84" })),
     // sand: finer, paler grains
@@ -415,6 +435,7 @@ export default function Player({ positions }) {
   const reset = () => {
     sliding.current = false;
     warpUniforms.uWarp.value = 0;
+    warpUniforms.uStretch.value = 0;
     tunnel.current?.hide();
     if (squash.current) squash.current.rotation.y = 0;
     clearTimeout(pendingJump.current);
@@ -699,6 +720,49 @@ export default function Player({ positions }) {
     const k = squash.current;
     const from = g.position.clone();
     const to = target.clone().add(up); // keep the same up: arrive on its top face
+
+    if (warpAnim.current !== "tube ride") {
+      // Stretch: pulled long and thin down into the hole, then out of the
+      // target's hole at once, stretched, snapping back round.
+      const depth = 2.0; // centre this far below its rest: all of it is inside
+      const tl = begin();
+      idleTween.current?.kill();
+      sq.s = 1;
+      applySquash();
+      sliding.current = true; // no rolling spin while it moves
+      const fx = warpUniforms;
+      fx.uUp.value.copy(up);
+      fx.uSurface.value.copy(under).addScaledVector(up, 0.5);
+      const w = { t: 0 };
+      const shape = (base) => {
+        const t = w.t;
+        const st = Math.min(1, t * 1.6); // stretches before it sinks
+        fx.uStretch.value = st;
+        fx.uWarp.value = st * 0.6; // a little twist; hides what's below the face
+        k.rotation.y = t * Math.PI * 3;
+        // sink the ball inside its group, so the camera stays at the surface
+        g.position.copy(base);
+        k.position.y = -depth * Math.pow(t, 2.2);
+        fx.uCenter.value.copy(base).addScaledVector(up, k.position.y);
+      };
+      tl.to(w, { t: 1, duration: 0.7, ease: "none", onUpdate: () => shape(from) });
+      tl.call(() => {
+        g.position.copy(to); // instant (camera snaps); the ball is still sunk in its group
+        fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
+        warpedTo.current = gridKey(target);
+      });
+      tl.to(w, { t: 0, duration: 0.55, ease: "power2.out", onUpdate: () => shape(to) });
+      tl.call(() => {
+        g.position.copy(to);
+        k.rotation.y = 0;
+        fx.uWarp.value = 0;
+        fx.uStretch.value = 0;
+        sq.s = 1;
+        applySquash();
+      });
+      addLandSquash(tl);
+      return true;
+    }
 
     // The ride: corkscrew down into the entry block, along a glowing tube
     // that dips under the level, and up out of the target block.
