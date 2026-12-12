@@ -62,7 +62,7 @@ const CAM_TURN_RATE = 9; // higher = orientation catches up faster
 const CAM_SNAP_DISTANCE = 2; // ball moved this far in one frame = teleport, snap
 // Dirt kicks up dust by default; any block can turn it on or off with the
 // level entry's options: [x, y, z, type, material, hasCoin, { dust: 0..2 }]
-const DUST_DEFAULT = { d: 1 };
+const DUST_DEFAULT = { d: 1, s: 1 }; // dirt, sand
 // Warp blocks send the ball to another warp block: the options' warpTo
 // [x, y, z] if given, otherwise the next warp block in the level (wrapping)
 const WARP = "v";
@@ -248,13 +248,20 @@ export default function Player({ positions }) {
   const dust = useRef();
   const tunnel = useRef();
   const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
-  // Level controls: density = particles per puff, size = particle size,
-  // frequency = puffs per tile rolled (1 = defaults)
-  const dustFx = useControls("dust cloud", {
-    density: { value: 1, min: 0, max: 3, step: 0.05 },
-    size: { value: 1, min: 0.3, max: 3, step: 0.05 },
-    frequency: { value: 1, min: 0.25, max: 4, step: 0.05 },
+  // Level controls, one folder per dusty block: density = particles per
+  // puff, size = particle size, frequency = puffs per tile rolled
+  const dustControls = (d) => ({
+    density: { value: d.density, min: 0, max: 3, step: 0.05 },
+    size: { value: d.size, min: 0.3, max: 3, step: 0.05 },
+    frequency: { value: d.frequency, min: 0.25, max: 4, step: 0.05 },
+    color: d.color,
   });
+  const dustLooks = {
+    d: useControls("dust: dirt", dustControls({ density: 1, size: 1, frequency: 1, color: "#c9ad84" })),
+    // sand: finer, paler grains
+    s: useControls("dust: sand", dustControls({ density: 1.2, size: 0.7, frequency: 1.5, color: "#ecd9a8" })),
+  };
+  const dustLookAt = (v) => dustLooks[materials.current.get(gridKey(v))] ?? dustLooks.d;
   const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
   const hiddenMeshes = useRef(new Set());
@@ -339,7 +346,7 @@ export default function Player({ positions }) {
     const amount = dustAt(ballPos.clone().round().sub(up)) * scale;
     const { fwd } = axesOf(group.current.quaternion);
     const at = ballPos.clone().addScaledVector(up, -BALL_RADIUS + 0.15).addScaledVector(fwd, -0.45);
-    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate());
+    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate(), dustLookAt(ballPos.clone().round().sub(up)));
   };
 
   // ---------------------------------------------------------------- idle squash
@@ -891,7 +898,7 @@ export default function Player({ positions }) {
       if (!dusty) dustTravel.current = 0;
       else {
         dustTravel.current += moved;
-        const every = 1 / dustFx.frequency;
+        const every = 1 / dustLookAt(_tmp.copy(g.position).round().sub(up)).frequency;
         if (dustTravel.current >= every) {
           dustTravel.current -= every;
           puffAt(g.position, up, 0.8);
@@ -962,7 +969,7 @@ export default function Player({ positions }) {
         </group>
       </group>
 
-      <Dust ref={dust} size={dustFx.size} density={dustFx.density} />
+      <Dust ref={dust} />
       <WarpTunnel ref={tunnel} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}
