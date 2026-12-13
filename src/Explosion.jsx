@@ -217,6 +217,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
   const _c = useMemo(() => new THREE.Color(), []);
   const step = (list, g, dt, t, fire, grit = false) => {
     const s = state.current;
+    const op = fxSettings.explosion.opacity; // live, so the slider shows at once
     const pos = g.attributes.position;
     const col = g.attributes.aColor;
     const size = g.attributes.aSize;
@@ -243,7 +244,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
         if (grit) {
           _c.copy(q.tint);
           size.setX(i, live ? q.size : 0);
-          alpha.setX(i, live ? 0.95 * (1 - k * k) : 0);
+          alpha.setX(i, live ? Math.min(1, op * 1.3) * (1 - k * k) : 0);
         } else {
           if (age < 0.2) _c.copy(HOT).lerp(q.tint, Math.max(0, age) / 0.2);
           else _c.copy(q.tint);
@@ -251,7 +252,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
           const dist = Math.hypot(q.p.x, q.p.y - 0.55, q.p.z);
           const grow = 0.6 + 0.4 * (1 - Math.exp(-age * 2.5));
           size.setX(i, live ? (q.size * s.coreSize * grow) / (1 + s.taper * dist) : 0);
-          alpha.setX(i, live ? 0.9 * Math.min(1, age * 14) * (k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5) : 0);
+          alpha.setX(i, live ? op * Math.min(1, age * 14) * (k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5) : 0);
         }
       }
       col.setXYZ(i, _c.r, _c.g, _c.b);
