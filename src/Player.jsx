@@ -294,6 +294,8 @@ export default function Player({ positions }) {
     flash: { value: E.flash, min: 0, max: 3, step: 0.05, label: "flash" },
     debris: { value: E.debris, min: 0, max: 60, step: 1, label: "debris" },
     shake: { value: E.shake, min: 0, max: 1.5, step: 0.05, label: "camera shake" },
+    smokeColor: { value: E.smokeColor, label: "smoke colour" },
+    sootColor: { value: E.sootColor, label: "soot colour" },
   }));
   Object.assign(B, useControls("blood", {
     color: { value: B.color, label: "blood colour" },

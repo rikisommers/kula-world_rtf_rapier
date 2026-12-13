@@ -13,6 +13,8 @@ export const fxSettings = {
     flash: 1,
     debris: 30,
     shake: 0.4,
+    smokeColor: "#73614d", // the cloud just after the fire
+    sootColor: "#45403b", // what it fades to
   },
   blood: {
     amount: 160, // droplets

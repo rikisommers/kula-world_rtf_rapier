@@ -101,8 +101,8 @@ const coneDir = (tilt, azimuth, half) => {
 };
 
 const HOT = new THREE.Color(1.0, 0.72, 0.38);
-const DUSTY = new THREE.Color(0.45, 0.38, 0.3);
-const SOOT = new THREE.Color(0.27, 0.25, 0.23);
+const DUSTY = new THREE.Color(); // smoke colours: set from fxSettings on each blast
+const SOOT = new THREE.Color();
 const FIRE_A = new THREE.Color(1.0, 0.85, 0.5);
 const FIRE_B = new THREE.Color(0.9, 0.3, 0.05);
 
@@ -136,6 +136,8 @@ const Explosion = forwardRef(function Explosion(props, ref) {
     fire(at) {
       const S = fxSettings.explosion;
       if (at) root.current.position.copy(at);
+      DUSTY.set(S.smokeColor);
+      SOOT.set(S.sootColor);
       state.current = { t: 0, flash: S.flash, end: 3.4 * S.life + 0.5 };
       blast.current.visible = true;
       // cones: the central plume, plus side cones round it
