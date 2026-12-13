@@ -109,7 +109,30 @@ const ice = level({
   end: [4, -1, -12],
 });
 
+// Trap test (issue #20): a tarmac road with two spike strips (time them or
+// jump them), then a grass field with tilting-floor pits to roll round or
+// jump. Pits tip from whichever edge the ball rolls in over.
+const traps = level({
+  blocks: [
+    box([-1, 1], [-1, -1], [1, -1], "t"), // start
+    path([[0, -1, -2], [0, -1, -8]], "t"), // the road
+    cube(0, -1, -3, "x"), // spike strips
+    cube(0, -1, -6, "x"),
+    box([-1, 1], [-1, -1], [-5, -5], "t"), // a bay to wait in before the second strip
+    box([-3, 3], [-1, -1], [-9, -16], "m"), // grass field
+    cube(0, -1, -11, "p"), // pits
+    cube(-1, -1, -13, "p"),
+    cube(1, -1, -13, "p"),
+    cube(0, -1, -15, "p"),
+    cube(-3, -1, -10, "p"),
+    cube(3, -1, -12, "p"),
+  ],
+  coins: [[0, -1, -4], [0, -1, -7], [0, -1, -13], [-3, -1, -14], [3, -1, -15]],
+  end: [0, -1, -16],
+});
+
 export const LEVELS = {
+  traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps },
   sand: { name: "Sand: Dune Steps", theme: THEMES.sand, blocks: sand },
   tarmac: { name: "Tarmac: Ring Road", theme: THEMES.tarmac, blocks: tarmac },
   longGrass: { name: "Long Grass: Meadow", theme: THEMES.longGrass, blocks: longGrass },

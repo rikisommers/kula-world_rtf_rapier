@@ -5,6 +5,7 @@ import { useKeyboardControls, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
+import { hazardBus } from "./hazards.js";
 import { useAudioControls } from "./Audio.jsx";
 import { useControls } from "leva";
 import Dust from "./Dust.jsx";
@@ -212,7 +213,7 @@ Object.values(BALL_MODELS).forEach((url) => useGLTF.preload(url));
 const OCCLUSION_STEP = 0.05; // sample spacing along the camera->ball line
 
 export default function Player({ positions }) {
-  const { playJump, playLand, playFall } = useAudioControls();
+  const { playJump, playLand, playFall, playPop } = useAudioControls();
   const start = useGame((state) => state.start);
   const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
@@ -252,6 +253,7 @@ export default function Player({ positions }) {
   const pendingJump = useRef(null); // grace timer while jump waits for forward
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
   const sliding = useRef(false); // sliding over mud: the ball doesn't spin
+  const dying = useRef(false); // a hazard got the ball: input is ignored until respawn
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -437,7 +439,8 @@ export default function Player({ positions }) {
     warpUniforms.uWarp.value = 0;
     warpUniforms.uStretch.value = 0;
     tunnel.current?.hide();
-    if (squash.current) squash.current.rotation.y = 0;
+    dying.current = false;
+    if (squash.current) squash.current.rotation.set(0, 0, 0);
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
     timeline.current?.kill();
@@ -455,6 +458,52 @@ export default function Player({ positions }) {
     lastPosition.current.copy(START_POSITION);
     startIdle();
   };
+
+  // ---------------------------------------------------------------- hazard deaths
+  // Called by hazard blocks (hazards.js). The move in progress is cut off,
+  // the ball is held, popped and deflated, then the level restarts.
+  //   spikes: the teeth punch in, a jolt, then it sags flat on them hissing
+  //   pit:    it drops through the lid onto the stakes, then sags
+  const die = (kind) => {
+    if (dying.current) return;
+    dying.current = true;
+    timeline.current?.kill();
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
+    queued.current = null;
+    rollTo.current = null;
+    busy.current = true;
+    idleTween.current?.kill();
+    const g = group.current;
+    const k = squash.current;
+    const { up } = axesOf(g.quaternion);
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    if (kind === "pit") {
+      const down = g.position.clone().round().addScaledVector(up, -0.45);
+      tl.to(g.position, { x: down.x, y: down.y, z: down.z, duration: 0.34, ease: "power2.in" });
+    } else {
+      const p0 = g.position.clone();
+      const hit = p0.clone().addScaledVector(up, 0.1);
+      tl.to(g.position, { x: hit.x, y: hit.y, z: hit.z, duration: 0.05, ease: "power2.out" })
+        .to(g.position, { x: p0.x, y: p0.y, z: p0.z, duration: 0.12, ease: "power2.in" });
+    }
+    tl.call(playPop);
+    // deflate: sag flat and spread, shuddering as the air goes
+    tl.to(sq, { s: 0.3, duration: 0.6, ease: "power3.out", onUpdate: applySquash });
+    if (k) tl.to(k.rotation, { z: 0.09, duration: 0.04, repeat: 9, yoyo: true, ease: "sine.inOut" }, "<");
+    tl.to({}, { duration: 0.8 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  useEffect(() => {
+    hazardBus.kill = die;
+    return () => {
+      if (hazardBus.kill === die) hazardBus.kill = null;
+    };
+  });
 
   // ---------------------------------------------------------------- turning
   // Rotate about the ball's own up axis (works on floors, walls and ceilings)
