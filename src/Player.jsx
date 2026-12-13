@@ -145,7 +145,8 @@ const addWarpShader = (material) => {
 };
 
 const START_POSITION = new THREE.Vector3(0, 0, 0);
-const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
+const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame (Leva "camera")
+const _lookAt = new THREE.Vector3();
 
 const gridKey = (v) =>
   `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.z)}`;
@@ -268,6 +269,18 @@ export default function Player({ positions }) {
   const fx = useRef(); // death effects: shatter, blood (DeathFX.jsx)
   const previewBlast = useRef(); // Leva "fx preview" explosion
 
+  // Camera placement, in the ball's frame: height above, distance behind,
+  // sideways offset, and how far above / ahead of the ball it looks
+  const cam = useRef({});
+  cam.current = useControls("camera", {
+    height: { value: 1.5, min: 0, max: 8, step: 0.05 },
+    distance: { value: 4, min: 1, max: 12, step: 0.05 },
+    side: { value: 0, min: -4, max: 4, step: 0.05, label: "side offset" },
+    lookHeight: { value: 0, min: -1, max: 3, step: 0.05, label: "look height" },
+    lookAhead: { value: 0, min: -2, max: 6, step: 0.05, label: "look ahead" },
+    fov: { value: 75, min: 25, max: 110, step: 1 },
+  });
+
   // Tune the hazard death effects (read by Explosion.jsx / DeathFX.jsx when they fire)
   const E = fxSettings.explosion, B = fxSettings.blood, X = fxSettings.shatter;
   Object.assign(E, useControls("explosion", {
@@ -283,6 +296,7 @@ export default function Player({ positions }) {
     shake: { value: E.shake, min: 0, max: 1.5, step: 0.05, label: "camera shake" },
   }));
   Object.assign(B, useControls("blood", {
+    color: { value: B.color, label: "blood colour" },
     amount: { value: B.amount, min: 0, max: 400, step: 5, label: "droplets" },
     size: { value: B.size, min: 0.2, max: 3, step: 0.05, label: "droplet size" },
     speed: { value: B.speed, min: 0.2, max: 3, step: 0.05, label: "spray speed" },
@@ -1125,10 +1139,17 @@ export default function Player({ positions }) {
     camFollow.current.addScaledVector(camFollowVel.current, dt);
     camQuat.current.slerp(_worldQuat, 1 - Math.exp(-CAM_TURN_RATE * dt));
 
+    const C = cam.current;
+    CAMERA_OFFSET.set(C.side, C.height, C.distance);
     _camTarget.copy(CAMERA_OFFSET).applyQuaternion(camQuat.current).add(camFollow.current);
     state.camera.position.copy(_camTarget);
     state.camera.up.set(0, 1, 0).applyQuaternion(camQuat.current);
-    state.camera.lookAt(_worldPos);
+    _lookAt.set(0, C.lookHeight, -C.lookAhead).applyQuaternion(camQuat.current).add(_worldPos);
+    state.camera.lookAt(_lookAt);
+    if (state.camera.fov !== C.fov) {
+      state.camera.fov = C.fov;
+      state.camera.updateProjectionMatrix();
+    }
     if (shake.current > 0.002) {
       state.camera.position.x += (Math.random() - 0.5) * shake.current;
       state.camera.position.y += (Math.random() - 0.5) * shake.current;

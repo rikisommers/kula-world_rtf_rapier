@@ -186,6 +186,10 @@ const DeathFX = forwardRef(function DeathFX({ hasBlock }, ref) {
       state.up.copy(up);
       state.floor = center.dot(up) - 0.5; // the top of the block the ball was on
       const B = fxSettings.blood;
+      // colour: droplets as picked, splats a touch darker (dried), mist the same
+      dropMaterial.color.set(B.color);
+      splatMaterial.color.set(B.color).multiplyScalar(0.78);
+      mistMaterial.uniforms.uColor.value.set(B.color);
       const n = Math.min(DROPS, Math.round(B.amount * Math.min(1.5, 0.35 + 0.65 * power)));
       let made = 0;
       for (const d of state.drops) {

@@ -16,6 +16,7 @@ export const fxSettings = {
   },
   blood: {
     amount: 160, // droplets
+    color: "#5e0606",
     size: 1,
     speed: 1,
     splatSize: 1,
