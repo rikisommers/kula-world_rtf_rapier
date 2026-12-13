@@ -243,7 +243,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
       } else {
         if (grit) {
           _c.copy(q.tint);
-          size.setX(i, live ? q.size : 0);
+          size.setX(i, live ? q.size * fxSettings.explosion.gritSize : 0); // live
           alpha.setX(i, live ? Math.min(1, op * 1.3) * (1 - k * k) : 0);
         } else {
           if (age < 0.2) _c.copy(HOT).lerp(q.tint, Math.max(0, age) / 0.2);

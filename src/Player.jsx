@@ -292,6 +292,7 @@ export default function Player({ positions }) {
     sideCones: { value: E.sideCones, min: 1, max: 24, step: 1, label: "jets" },
     opacity: { value: E.opacity, min: 0.05, max: 1, step: 0.05, label: "smoke opacity" },
     grit: { value: E.grit, min: 0, max: 1, step: 0.05, label: "grit" },
+    gritSize: { value: E.gritSize, min: 0.2, max: 5, step: 0.05, label: "grit size" },
     baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "core size" },
     taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "jet thinning" },
     fire: { value: E.fire, min: 0, max: 1, step: 0.05, label: "fire" },

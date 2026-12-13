@@ -10,7 +10,8 @@ export const fxSettings = {
     life: 1, // how long the clouds hang
     sideCones: 11, // number of jets
     opacity: 0.9, // smoke and grit see-through-ness (1 = solid)
-    grit: 0.6, // fine specks along the jets (0..1)
+    grit: 0.6,
+    gritSize: 1, // fine specks along the jets (0..1)
     baseSize: 1, // puff size at the core
     taper: 0.9, // how fast jets thin out away from the core
     fire: 0.7, // amount of hot core (0..1)
