@@ -254,6 +254,7 @@ export default function Player({ positions }) {
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
   const sliding = useRef(false); // sliding over mud: the ball doesn't spin
   const dying = useRef(false); // a hazard got the ball: input is ignored until respawn
+  const shake = useRef(0); // camera shake amplitude, decays each frame
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -464,7 +465,10 @@ export default function Player({ positions }) {
   // the ball is held, popped and deflated, then the level restarts.
   //   spikes: the teeth punch in, a jolt, then it sags flat on them hissing
   //   pit:    it drops through the lid onto the stakes, then sags
+  //   mine-click: frozen on the plate (the mine then calls "blast")
+  //   blast:  thrown up and shredded in the fireball
   const die = (kind) => {
+    if (kind === "blast") return blastDeath();
     if (dying.current) return;
     dying.current = true;
     timeline.current?.kill();
@@ -479,6 +483,12 @@ export default function Player({ positions }) {
     const { up } = axesOf(g.quaternion);
     const tl = gsap.timeline();
     timeline.current = tl;
+    if (kind === "mine-click") {
+      // pressed onto the plate: a little squash, and hold still
+      tl.to(sq, { s: 0.9, duration: 0.06, ease: "power2.out", onUpdate: applySquash });
+      return;
+    }
+    shake.current = 0.08;
     if (kind === "pit") {
       const down = g.position.clone().round().addScaledVector(up, -0.45);
       tl.to(g.position, { x: down.x, y: down.y, z: down.z, duration: 0.34, ease: "power2.in" });
@@ -493,6 +503,37 @@ export default function Player({ positions }) {
     tl.to(sq, { s: 0.3, duration: 0.6, ease: "power3.out", onUpdate: applySquash });
     if (k) tl.to(k.rotation, { z: 0.09, duration: 0.04, repeat: 9, yoyo: true, ease: "sine.inOut" }, "<");
     tl.to({}, { duration: 0.8 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  const blastDeath = () => {
+    if (!dying.current) die("mine-click"); // freeze first if the click was missed
+    timeline.current?.kill();
+    playPop();
+    shake.current = 0.38;
+    const g = group.current;
+    const k = squash.current;
+    const { up, fwd } = axesOf(g.quaternion);
+    const from = g.position.clone();
+    const to = from.clone().addScaledVector(up, 2.2).addScaledVector(fwd, -0.6);
+    const s = { t: 0 };
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    tl.to(s, {
+      t: 1,
+      duration: 0.55,
+      ease: "power2.out",
+      onUpdate: () => {
+        g.position.lerpVectors(from, to, s.t);
+        if (k) k.rotation.x -= 0.35;
+      },
+    });
+    // shredded: it swells as it's hit, then is gone in the fireball
+    tl.to(sq, { s: 1.35, duration: 0.05, onUpdate: applySquash }, 0);
+    if (k) tl.to(k.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.18, ease: "power3.in" }, 0.08);
+    tl.to({}, { duration: 1.4 });
     tl.call(() => {
       restart();
       reset();
@@ -1044,6 +1085,12 @@ export default function Player({ positions }) {
     state.camera.position.copy(_camTarget);
     state.camera.up.set(0, 1, 0).applyQuaternion(camQuat.current);
     state.camera.lookAt(_worldPos);
+    if (shake.current > 0.002) {
+      state.camera.position.x += (Math.random() - 0.5) * shake.current;
+      state.camera.position.y += (Math.random() - 0.5) * shake.current;
+      state.camera.position.z += (Math.random() - 0.5) * shake.current;
+      shake.current *= Math.exp(-dt * 7);
+    }
 
     // Blob shadow on the floor below, along the ball's own gravity
     const { up } = axesOf(_worldQuat);
