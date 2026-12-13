@@ -10,7 +10,8 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { fxSettings } from "./fxSettings.js";
 
-const DUST_MAX = 360;
+const DUST_MAX = 520;
+const GRIT_MAX = 900;
 const FIRE_MAX = 120;
 const DEBRIS_MAX = 60;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -121,12 +122,13 @@ const Explosion = forwardRef(function Explosion(props, ref) {
     }),
     []
   );
-  const geo = useMemo(() => ({ dust: pointsGeometry(DUST_MAX), fire: pointsGeometry(FIRE_MAX) }), []);
+  const geo = useMemo(() => ({ dust: pointsGeometry(DUST_MAX), fire: pointsGeometry(FIRE_MAX), grit: pointsGeometry(GRIT_MAX) }), []);
   const parts = useMemo(() => {
-    const puff = () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), delay: 0, life: 0, size: 0, spin: 0, rot: 0, on: false });
+    const puff = () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), delay: 0, life: 0, size: 0, spin: 0, rot: 0, on: false, tint: new THREE.Color() });
     return {
       dust: Array.from({ length: DUST_MAX }, puff),
       fire: Array.from({ length: FIRE_MAX }, puff),
+      grit: Array.from({ length: GRIT_MAX }, puff),
       debris: Array.from({ length: DEBRIS_MAX }, () => ({ v: new THREE.Vector3(), p: new THREE.Vector3(), spin: new THREE.Vector3(), size: rand(0.02, 0.06), on: false })),
     };
   }, []);
@@ -139,36 +141,69 @@ const Explosion = forwardRef(function Explosion(props, ref) {
       // the shader writes colours as given, so keep the picker's sRGB values
       DUSTY.set(S.smokeColor).convertLinearToSRGB();
       SOOT.set(S.sootColor).convertLinearToSRGB();
-      state.current = { t: 0, flash: S.flash, end: 3.4 * S.life + 0.5, baseSize: S.baseSize, taper: S.taper };
+      state.current = { t: 0, flash: S.flash, end: 3.4 * S.life + 0.5, coreSize: S.baseSize, taper: S.taper };
       blast.current.visible = true;
-      // cones: the central plume, plus side cones round it
-      // speeds spread wide so puffs end up all along each jet, not bunched at its tip
-      const cones = [{ tilt: 0, az: 0, half: 0.16 * S.radius, speed: [1.5, 11], weight: 0.4, big: 1 }];
-      const sides = Math.round(S.sideCones);
-      for (let k = 0; k < sides; k++) {
-        cones.push({ tilt: rand(0.22, 0.5) * Math.min(2, S.radius), az: (k / sides) * Math.PI * 2 + rand(-0.3, 0.3), half: 0.07 * S.radius, speed: [1.5, 10], weight: 0.6 / sides, big: 0.85 });
-      }
-      const pick = () => {
-        let r = Math.random() * cones.reduce((n, c) => n + c.weight, 0);
-        for (const c of cones) if ((r -= c.weight) <= 0) return c;
-        return cones[0];
-      };
-      const spawn = (q, fire) => {
-        const c = pick();
-        const dir = coneDir(c.tilt, c.az, c.half);
+      // A dense billowing core, with jets bursting out of it in every
+      // direction over the ground. Each jet is thick at the core and thins to
+      // a point: its puffs get smaller the further out they are (see step),
+      // and speeds are spread so puffs lie all along the jet. Each jet has
+      // its own shade between the smoke and soot colours.
+      const nJets = Math.max(1, Math.round(S.sideCones));
+      const jets = Array.from({ length: nJets }, (_, k) => ({
+        tilt: Math.min(1.4, rand(0.1, 1.3) * S.radius), // from straight up to near flat
+        az: (k / nJets) * Math.PI * 2 + rand(-0.35, 0.35),
+        half: rand(0.04, 0.09),
+        tint: new THREE.Color().copy(DUSTY).lerp(SOOT, Math.random()),
+        reach: rand(0.7, 1.2),
+      }));
+      const coreTint = new THREE.Color().copy(DUSTY).lerp(SOOT, 0.5);
+      const spawnPuff = (q, i, n) => {
         q.on = true;
-        q.p.set(rand(-0.12, 0.12), 0.55, rand(-0.12, 0.12));
-        q.v.copy(dir).multiplyScalar(rand(c.speed[0], c.speed[1]) * S.height * (fire ? 0.7 : 1));
-        q.delay = fire ? rand(0, 0.04) : rand(0, 0.2);
-        q.life = (fire ? rand(0.3, 0.55) : rand(1.8, 3.1)) * (fire ? 1 : S.life);
-        q.size = (fire ? rand(0.35, 0.65) : rand(0.4, 0.85) * c.big) * S.puffSize;
-        q.spin = rand(-1.5, 1.5);
+        q.p.set(rand(-0.1, 0.1), 0.55, rand(-0.1, 0.1));
+        q.delay = rand(0, 0.1);
+        q.life = rand(1.6, 2.8) * S.life;
+        q.spin = rand(-1.2, 1.2);
         q.rot = rand(0, Math.PI * 2);
+        if (i < n * 0.28) {
+          // core: slow, all directions over the ground, big
+          q.v.copy(coneDir(0, 0, 1.4)).multiplyScalar(rand(0.3, 1.8) * S.height);
+          q.size = rand(1.8, 2.6) * S.puffSize;
+          q.tint.copy(coreTint).lerp(Math.random() < 0.5 ? DUSTY : SOOT, rand(0, 0.6));
+        } else {
+          const j = jets[i % jets.length];
+          q.v.copy(coneDir(j.tilt, j.az, j.half)).multiplyScalar(rand(0.8, 13) * j.reach * S.height);
+          q.size = rand(1.4, 2.0) * S.puffSize;
+          q.tint.copy(j.tint);
+        }
+      };
+      const spawnGrit = (q, i) => {
+        const j = jets[i % jets.length];
+        q.on = true;
+        q.p.set(rand(-0.1, 0.1), 0.55, rand(-0.1, 0.1));
+        q.v.copy(coneDir(j.tilt, j.az, j.half * 1.6)).multiplyScalar(rand(2, 16) * j.reach * S.height);
+        q.delay = rand(0, 0.06);
+        q.life = rand(0.9, 1.8) * S.life;
+        q.size = rand(0.025, 0.06);
+        q.rot = 0;
+        q.spin = 0;
+        q.tint.copy(j.tint).multiplyScalar(rand(0.55, 0.9));
       };
       const nDust = Math.round(DUST_MAX * Math.min(1, S.density));
+      const nGrit = Math.round(GRIT_MAX * Math.min(1, S.grit ?? 0.6));
       const nFire = Math.round(FIRE_MAX * Math.min(1, S.fire) * Math.min(1, S.density + 0.3));
-      parts.dust.forEach((q, i) => (i < nDust ? spawn(q, false) : (q.on = false)));
-      parts.fire.forEach((q, i) => (i < nFire ? spawn(q, true) : (q.on = false)));
+      parts.dust.forEach((q, i) => (i < nDust ? spawnPuff(q, i, nDust) : (q.on = false)));
+      parts.grit.forEach((q, i) => (i < nGrit ? spawnGrit(q, i) : (q.on = false)));
+      parts.fire.forEach((q, i) => {
+        if (i >= nFire) return (q.on = false);
+        q.on = true;
+        q.p.set(rand(-0.1, 0.1), 0.55, rand(-0.1, 0.1));
+        q.v.copy(coneDir(0, 0, 1.2)).multiplyScalar(rand(1, 4) * S.height);
+        q.delay = rand(0, 0.04);
+        q.life = rand(0.3, 0.55);
+        q.size = rand(0.35, 0.65) * S.puffSize;
+        q.spin = rand(-1.5, 1.5);
+        q.rot = rand(0, Math.PI * 2);
+      });
       parts.debris.forEach((d, i) => {
         d.on = i < S.debris;
         d.p.set(rand(-0.15, 0.15), 0.55, rand(-0.15, 0.15));
@@ -180,7 +215,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
   }));
 
   const _c = useMemo(() => new THREE.Color(), []);
-  const step = (list, g, dt, t, fire) => {
+  const step = (list, g, dt, t, fire, grit = false) => {
     const s = state.current;
     const pos = g.attributes.position;
     const col = g.attributes.aColor;
@@ -192,8 +227,8 @@ const Explosion = forwardRef(function Explosion(props, ref) {
       const live = q.on && age >= 0 && age < q.life;
       if (live) {
         // drag slows the jet; the cloud then drifts up
-        q.v.multiplyScalar(Math.exp(-(fire ? 5 : 3.4) * dt));
-        q.v.y += (fire ? 0.4 : 0.9) * dt;
+        q.v.multiplyScalar(Math.exp(-(fire ? 5 : grit ? 2.2 : 3.4) * dt));
+        q.v.y += (fire ? 0.4 : grit ? -3 : 0.35) * dt; // smoke drifts up, grit falls
         q.p.addScaledVector(q.v, dt);
         q.rot += q.spin * dt;
       }
@@ -205,14 +240,19 @@ const Explosion = forwardRef(function Explosion(props, ref) {
         size.setX(i, live ? q.size * (0.6 + 1.2 * Math.sqrt(k)) : 0);
         alpha.setX(i, live ? (1 - k) ** 1.5 : 0);
       } else {
-        if (age < 0.25) _c.copy(HOT).lerp(DUSTY, Math.max(0, age) / 0.25);
-        else _c.copy(DUSTY).lerp(SOOT, Math.min(1, (age - 0.25) / 1.5));
-        // taper: small puffs at the ground, growing with height, so the
-        // plume is narrow at the base and fans out (an upside-down cone)
-        const h = Math.max(0, q.p.y - 0.55);
-        const grow = 0.55 + 0.45 * (1 - Math.exp(-age * 2.5));
-        size.setX(i, live ? q.size * (s.baseSize + s.taper * 0.6 * h) * grow : 0);
-        alpha.setX(i, live ? 0.85 * Math.min(1, age * 14) * (k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55) : 0);
+        if (grit) {
+          _c.copy(q.tint);
+          size.setX(i, live ? q.size : 0);
+          alpha.setX(i, live ? 0.95 * (1 - k * k) : 0);
+        } else {
+          if (age < 0.2) _c.copy(HOT).lerp(q.tint, Math.max(0, age) / 0.2);
+          else _c.copy(q.tint);
+          // thick at the core, thinning to a point out along each jet
+          const dist = Math.hypot(q.p.x, q.p.y - 0.55, q.p.z);
+          const grow = 0.6 + 0.4 * (1 - Math.exp(-age * 2.5));
+          size.setX(i, live ? (q.size * s.coreSize * grow) / (1 + s.taper * dist) : 0);
+          alpha.setX(i, live ? 0.9 * Math.min(1, age * 14) * (k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5) : 0);
+        }
       }
       col.setXYZ(i, _c.r, _c.g, _c.b);
     });
@@ -230,6 +270,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
     light.current.intensity = Math.max(0, 60 * s.flash * (1 - t / 0.4));
     step(parts.fire, geo.fire, dt, t, true);
     step(parts.dust, geo.dust, dt, t, false);
+    step(parts.grit, geo.grit, dt, t, false, true);
     debris.current.forEach((m, i) => {
       if (!m) return;
       const d = parts.debris[i];
@@ -255,7 +296,8 @@ const Explosion = forwardRef(function Explosion(props, ref) {
       <group ref={blast} visible={false}>
         <pointLight ref={light} color="#ffb060" intensity={0} distance={6} decay={2} position={[0, 1, 0]} />
         <points geometry={geo.dust} material={mats.dust} frustumCulled={false} renderOrder={1} />
-        <points geometry={geo.fire} material={mats.fire} frustumCulled={false} renderOrder={2} />
+        <points geometry={geo.grit} material={mats.dust} frustumCulled={false} renderOrder={2} />
+        <points geometry={geo.fire} material={mats.fire} frustumCulled={false} renderOrder={3} />
         <sprite ref={flash} material={mats.flash} position={[0, 0.8, 0]} renderOrder={3} />
         {parts.debris.map((_, i) => (
           <mesh key={`d${i}`} ref={(m) => (debris.current[i] = m)} geometry={shard} material={mats.debris} castShadow visible={false} />

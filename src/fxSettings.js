@@ -5,18 +5,19 @@ export const fxSettings = {
   explosion: {
     radius: 1, // cone width
     height: 1, // how hard the plumes shoot up
-    density: 0.6, // share of the puff pool used (0..1)
+    density: 0.8, // share of the puff pool used (0..1)
     puffSize: 1,
     life: 1, // how long the clouds hang
-    sideCones: 5,
-    baseSize: 0.3, // puff size at the ground (narrow base of the plume)
-    taper: 1, // how much puffs grow per unit of height (the plume fans out)
+    sideCones: 11, // number of jets
+    grit: 0.6, // fine specks along the jets (0..1)
+    baseSize: 1, // puff size at the core
+    taper: 0.9, // how fast jets thin out away from the core
     fire: 0.7, // amount of hot core (0..1)
     flash: 1,
     debris: 30,
     shake: 0.4,
-    smokeColor: "#73614d", // the cloud just after the fire
-    sootColor: "#45403b", // what it fades to
+    smokeColor: "#a8835c", // the cloud just after the fire
+    sootColor: "#8c8884", // what it fades to
   },
   blood: {
     amount: 160, // droplets

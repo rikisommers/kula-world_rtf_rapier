@@ -284,20 +284,21 @@ export default function Player({ positions }) {
   // Tune the hazard death effects (read by Explosion.jsx / DeathFX.jsx when they fire)
   const E = fxSettings.explosion, B = fxSettings.blood, X = fxSettings.shatter;
   Object.assign(E, useControls("explosion", {
-    radius: { value: E.radius, min: 0.3, max: 3, step: 0.05, label: "cone width" },
-    height: { value: E.height, min: 0.3, max: 3, step: 0.05, label: "plume height" },
+    radius: { value: E.radius, min: 0.1, max: 1.5, step: 0.05, label: "spread (up ↔ flat)" },
+    height: { value: E.height, min: 0.3, max: 3, step: 0.05, label: "blast reach" },
     density: { value: E.density, min: 0.05, max: 1, step: 0.05, label: "cloud density" },
     puffSize: { value: E.puffSize, min: 0.3, max: 3, step: 0.05, label: "puff size" },
     life: { value: E.life, min: 0.3, max: 3, step: 0.05, label: "cloud life" },
-    sideCones: { value: E.sideCones, min: 0, max: 10, step: 1, label: "side cones" },
-    baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "base size" },
-    taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "taper (grow w/ height)" },
+    sideCones: { value: E.sideCones, min: 1, max: 24, step: 1, label: "jets" },
+    grit: { value: E.grit, min: 0, max: 1, step: 0.05, label: "grit" },
+    baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "core size" },
+    taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "jet thinning" },
     fire: { value: E.fire, min: 0, max: 1, step: 0.05, label: "fire" },
     flash: { value: E.flash, min: 0, max: 3, step: 0.05, label: "flash" },
     debris: { value: E.debris, min: 0, max: 60, step: 1, label: "debris" },
     shake: { value: E.shake, min: 0, max: 1.5, step: 0.05, label: "camera shake" },
-    smokeColor: { value: E.smokeColor, label: "smoke colour" },
-    sootColor: { value: E.sootColor, label: "soot colour" },
+    smokeColor: { value: E.smokeColor, label: "smoke colour (tan)" },
+    sootColor: { value: E.sootColor, label: "soot colour (grey)" },
   }));
   Object.assign(B, useControls("blood", {
     color: { value: B.color, label: "blood colour" },
