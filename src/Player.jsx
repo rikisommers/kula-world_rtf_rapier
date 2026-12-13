@@ -290,6 +290,8 @@ export default function Player({ positions }) {
     puffSize: { value: E.puffSize, min: 0.3, max: 3, step: 0.05, label: "puff size" },
     life: { value: E.life, min: 0.3, max: 3, step: 0.05, label: "cloud life" },
     sideCones: { value: E.sideCones, min: 0, max: 10, step: 1, label: "side cones" },
+    baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "base size" },
+    taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "taper (grow w/ height)" },
     fire: { value: E.fire, min: 0, max: 1, step: 0.05, label: "fire" },
     flash: { value: E.flash, min: 0, max: 3, step: 0.05, label: "flash" },
     debris: { value: E.debris, min: 0, max: 60, step: 1, label: "debris" },

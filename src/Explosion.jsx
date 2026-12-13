@@ -136,15 +136,17 @@ const Explosion = forwardRef(function Explosion(props, ref) {
     fire(at) {
       const S = fxSettings.explosion;
       if (at) root.current.position.copy(at);
-      DUSTY.set(S.smokeColor);
-      SOOT.set(S.sootColor);
-      state.current = { t: 0, flash: S.flash, end: 3.4 * S.life + 0.5 };
+      // the shader writes colours as given, so keep the picker's sRGB values
+      DUSTY.set(S.smokeColor).convertLinearToSRGB();
+      SOOT.set(S.sootColor).convertLinearToSRGB();
+      state.current = { t: 0, flash: S.flash, end: 3.4 * S.life + 0.5, baseSize: S.baseSize, taper: S.taper };
       blast.current.visible = true;
       // cones: the central plume, plus side cones round it
-      const cones = [{ tilt: 0, az: 0, half: 0.2 * S.radius, speed: [5.5, 10], weight: 0.5, big: 1 }];
+      // speeds spread wide so puffs end up all along each jet, not bunched at its tip
+      const cones = [{ tilt: 0, az: 0, half: 0.16 * S.radius, speed: [1.5, 11], weight: 0.4, big: 1 }];
       const sides = Math.round(S.sideCones);
       for (let k = 0; k < sides; k++) {
-        cones.push({ tilt: rand(0.45, 0.75) * Math.min(1.6, S.radius), az: (k / sides) * Math.PI * 2 + rand(-0.3, 0.3), half: 0.16 * S.radius, speed: [3, 6], weight: 0.5 / sides, big: 0.8 });
+        cones.push({ tilt: rand(0.22, 0.5) * Math.min(2, S.radius), az: (k / sides) * Math.PI * 2 + rand(-0.3, 0.3), half: 0.07 * S.radius, speed: [1.5, 10], weight: 0.6 / sides, big: 0.85 });
       }
       const pick = () => {
         let r = Math.random() * cones.reduce((n, c) => n + c.weight, 0);
@@ -157,7 +159,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
         q.on = true;
         q.p.set(rand(-0.12, 0.12), 0.55, rand(-0.12, 0.12));
         q.v.copy(dir).multiplyScalar(rand(c.speed[0], c.speed[1]) * S.height * (fire ? 0.7 : 1));
-        q.delay = fire ? rand(0, 0.04) : rand(0, 0.12);
+        q.delay = fire ? rand(0, 0.04) : rand(0, 0.2);
         q.life = (fire ? rand(0.3, 0.55) : rand(1.8, 3.1)) * (fire ? 1 : S.life);
         q.size = (fire ? rand(0.35, 0.65) : rand(0.4, 0.85) * c.big) * S.puffSize;
         q.spin = rand(-1.5, 1.5);
@@ -179,6 +181,7 @@ const Explosion = forwardRef(function Explosion(props, ref) {
 
   const _c = useMemo(() => new THREE.Color(), []);
   const step = (list, g, dt, t, fire) => {
+    const s = state.current;
     const pos = g.attributes.position;
     const col = g.attributes.aColor;
     const size = g.attributes.aSize;
@@ -204,7 +207,11 @@ const Explosion = forwardRef(function Explosion(props, ref) {
       } else {
         if (age < 0.25) _c.copy(HOT).lerp(DUSTY, Math.max(0, age) / 0.25);
         else _c.copy(DUSTY).lerp(SOOT, Math.min(1, (age - 0.25) / 1.5));
-        size.setX(i, live ? q.size * (0.35 + 1.6 * (1 - Math.exp(-age * 2.2))) : 0);
+        // taper: small puffs at the ground, growing with height, so the
+        // plume is narrow at the base and fans out (an upside-down cone)
+        const h = Math.max(0, q.p.y - 0.55);
+        const grow = 0.55 + 0.45 * (1 - Math.exp(-age * 2.5));
+        size.setX(i, live ? q.size * (s.baseSize + s.taper * 0.6 * h) * grow : 0);
         alpha.setX(i, live ? 0.85 * Math.min(1, age * 14) * (k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55) : 0);
       }
       col.setXYZ(i, _c.r, _c.g, _c.b);

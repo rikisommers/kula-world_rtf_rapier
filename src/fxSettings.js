@@ -9,6 +9,8 @@ export const fxSettings = {
     puffSize: 1,
     life: 1, // how long the clouds hang
     sideCones: 5,
+    baseSize: 0.3, // puff size at the ground (narrow base of the plume)
+    taper: 1, // how much puffs grow per unit of height (the plume fans out)
     fire: 0.7, // amount of hot core (0..1)
     flash: 1,
     debris: 30,
