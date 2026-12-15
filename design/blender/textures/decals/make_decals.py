@@ -158,7 +158,37 @@ def pouch_print(path):
     out.save(path)
 
 
+def drone_serial(path):
+    """Small silver serial plate for the drone body."""
+    w, h = 600, 220
+    im = Image.new("RGBA", (w, h), (196, 198, 196, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((6, 6, w - 6, h - 6), outline=(40, 40, 40), width=4)
+    d.text((24, 18), "UAS-4  RECON / RESUPPLY", font=font(NARROW, 44), fill=(25, 25, 25))
+    d.text((24, 80), "SN 0417-KW   MFD 03/17", font=font(COURIER, 38), fill=(25, 25, 25))
+    d.text((24, 140), "MAX PAYLOAD 2.5 KG", font=font(COURIER, 38), fill=(25, 25, 25))
+    wear = Image.effect_noise((w, h), 50).filter(ImageFilter.GaussianBlur(1)).point(lambda v: 255 if v > 80 else 170)
+    im.putalpha(ImageChops.multiply(im.getchannel("A"), wear))
+    im.save(path)
+
+
+def drone_warning(path):
+    w, h = 640, 200
+    im = Image.new("RGBA", (w, h), (226, 182, 20, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((8, 8, w - 8, h - 8), outline=(15, 15, 15), width=8)
+    d.polygon([(40, 160), (100, 40), (160, 160)], fill=(15, 15, 15))
+    d.text((92, 70), "!", font=font(DIN, 90), fill=(226, 182, 20))
+    d.text((190, 30), "CAUTION", font=font(DIN, 80), fill=(15, 15, 15))
+    d.text((190, 112), "ROTATING BLADES", font=font(DIN, 56), fill=(15, 15, 15))
+    wear = Image.effect_noise((w, h), 60).filter(ImageFilter.GaussianBlur(1.5)).point(lambda v: 255 if v > 85 else 120)
+    im.putalpha(ImageChops.multiply(im.getchannel("A"), wear))
+    im.save(path)
+
+
 if __name__ == "__main__":
+    drone_serial(f"{HERE}/sticker_drone_serial.png")
+    drone_warning(f"{HERE}/sticker_drone_warning.png")
     stencil_panel([("CARTRIDGES 7.62 X 39", 120), ("1 440 ROUNDS", 110), ("LOT KW-17-042", 80)], path=f"{HERE}/stencil_ammo.png")
     stencil_panel([("RIFLE, 7.62 MM", 130), ("1 EA", 120), ("SER 042-1977", 80)], path=f"{HERE}/stencil_rifle.png")
     label(f"{HERE}/label_shipping.png")
