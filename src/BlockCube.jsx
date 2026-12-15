@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
 import WarpPortal from "./WarpPortal.jsx";
 import Pickup from "./Pickup.jsx";
+import HazardSpikes from "./HazardSpikes.jsx";
+import HazardPit from "./HazardPit.jsx";
+import HazardMine from "./HazardMine.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -258,6 +261,35 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     }
     case 'v': // warp: swirling portal shader (see WarpPortal.jsx, warp() in Player.jsx)
       childElement = <WarpPortal model={floorModels.v} />;
+      break;
+    case 'x': { // spike strip on a tarmac block (HazardSpikes.jsx)
+      const h = blockHash(position);
+      childElement = (
+        <>
+          <primitive
+            object={tintedScene('t', floorModels.t, (h >>> 5) % TINTS.length).clone()}
+            quaternion={ORIENTATIONS[h % ORIENTATIONS.length]}
+          />
+          <HazardSpikes position={position} />
+        </>
+      );
+      break;
+    }
+    case 'b': { // buried mine on a sand block (HazardMine.jsx); sand top kept up
+      const h = blockHash(position);
+      childElement = (
+        <>
+          <primitive
+            object={tintedScene('s', floorModels.s, (h >>> 5) % TINTS.length).clone()}
+            quaternion={ORIENTATIONS[h % 4]}
+          />
+          <HazardMine position={position} />
+        </>
+      );
+      break;
+    }
+    case 'p': // tilting-floor pit trap; the block itself has the pit cut (HazardPit.jsx)
+      childElement = <HazardPit position={position} />;
       break;
     default:
       // Handle default case or invalid material type

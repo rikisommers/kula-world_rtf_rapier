@@ -51,6 +51,9 @@ export default create(subscribeWithSelector((set) =>
         levelId: "test", // see src/levels (issue #18); "test" = the original level
 
         setLevelId: (levelId) => set({ levelId, phase: "ready", ...fresh }),
+        // Load a level fresh even if it's the same id (a regenerated level, #21)
+        levelVersion: 0,
+        loadLevel: (levelId) => set((state) => ({ levelId, levelVersion: state.levelVersion + 1, phase: "ready", ...fresh })),
 
         // The level is done (the end block will call this, #23): stop the
         // clock, add the time bonus and show the review screen

@@ -5,10 +5,14 @@ import { useKeyboardControls, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
+import { hazardBus } from "./hazards.js";
 import { useAudioControls } from "./Audio.jsx";
-import { useControls } from "leva";
+import { useControls, button } from "leva";
 import Dust from "./Dust.jsx";
 import WarpTunnel from "./WarpTunnel.jsx";
+import DeathFX from "./DeathFX.jsx";
+import Explosion from "./Explosion.jsx";
+import { fxSettings } from "./fxSettings.js";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
 // unit "above" the block it stands on, where "above" is the ball's own up axis,
@@ -141,7 +145,8 @@ const addWarpShader = (material) => {
 };
 
 const START_POSITION = new THREE.Vector3(0, 0, 0);
-const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
+const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame (Leva "camera")
+const _lookAt = new THREE.Vector3();
 
 const gridKey = (v) =>
   `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.z)}`;
@@ -212,7 +217,7 @@ Object.values(BALL_MODELS).forEach((url) => useGLTF.preload(url));
 const OCCLUSION_STEP = 0.05; // sample spacing along the camera->ball line
 
 export default function Player({ positions }) {
-  const { playJump, playLand, playFall } = useAudioControls();
+  const { playJump, playLand, playFall, playPop } = useAudioControls();
   const start = useGame((state) => state.start);
   const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
@@ -252,6 +257,8 @@ export default function Player({ positions }) {
   const pendingJump = useRef(null); // grace timer while jump waits for forward
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
   const sliding = useRef(false); // sliding over mud: the ball doesn't spin
+  const dying = useRef(false); // a hazard got the ball: input is ignored until respawn
+  const shake = useRef(0); // camera shake amplitude, decays each frame
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
@@ -259,6 +266,74 @@ export default function Player({ positions }) {
   const idleTween = useRef(null);
   const lastPosition = useRef(START_POSITION.clone());
   const dust = useRef();
+  const fx = useRef(); // death effects: shatter, blood (DeathFX.jsx)
+  const previewBlast = useRef(); // Leva "fx preview" explosion
+
+  // Camera placement, in the ball's frame: height above, distance behind,
+  // sideways offset, and how far above / ahead of the ball it looks
+  const cam = useRef({});
+  cam.current = useControls("camera", {
+    height: { value: 1.5, min: 0, max: 8, step: 0.05 },
+    distance: { value: 4, min: 1, max: 12, step: 0.05 },
+    side: { value: 0, min: -4, max: 4, step: 0.05, label: "side offset" },
+    lookHeight: { value: 0, min: -1, max: 3, step: 0.05, label: "look height" },
+    lookAhead: { value: 0, min: -2, max: 6, step: 0.05, label: "look ahead" },
+    fov: { value: 75, min: 25, max: 110, step: 1 },
+  });
+
+  // Tune the hazard death effects (read by Explosion.jsx / DeathFX.jsx when they fire)
+  const E = fxSettings.explosion, B = fxSettings.blood, X = fxSettings.shatter;
+  Object.assign(E, useControls("explosion", {
+    radius: { value: E.radius, min: 0.1, max: 1.5, step: 0.05, label: "spread (up ↔ flat)" },
+    height: { value: E.height, min: 0.3, max: 3, step: 0.05, label: "blast reach" },
+    density: { value: E.density, min: 0.05, max: 1, step: 0.05, label: "cloud density" },
+    puffSize: { value: E.puffSize, min: 0.3, max: 3, step: 0.05, label: "puff size" },
+    life: { value: E.life, min: 0.3, max: 3, step: 0.05, label: "cloud life" },
+    sideCones: { value: E.sideCones, min: 1, max: 24, step: 1, label: "jets" },
+    opacity: { value: E.opacity, min: 0.05, max: 1, step: 0.05, label: "smoke opacity" },
+    grit: { value: E.grit, min: 0, max: 1, step: 0.05, label: "grit" },
+    gritSize: { value: E.gritSize, min: 0.2, max: 5, step: 0.05, label: "grit size" },
+    baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "core size" },
+    taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "jet thinning" },
+    fire: { value: E.fire, min: 0, max: 1, step: 0.05, label: "fire" },
+    flash: { value: E.flash, min: 0, max: 3, step: 0.05, label: "flash" },
+    debris: { value: E.debris, min: 0, max: 60, step: 1, label: "debris" },
+    shake: { value: E.shake, min: 0, max: 1.5, step: 0.05, label: "camera shake" },
+    smokeColor: { value: E.smokeColor, label: "smoke colour (tan)" },
+    sootColor: { value: E.sootColor, label: "soot colour (grey)" },
+  }));
+  Object.assign(B, useControls("blood", {
+    color: { value: B.color, label: "blood colour" },
+    amount: { value: B.amount, min: 0, max: 400, step: 5, label: "droplets" },
+    size: { value: B.size, min: 0.2, max: 3, step: 0.05, label: "droplet size" },
+    speed: { value: B.speed, min: 0.2, max: 3, step: 0.05, label: "spray speed" },
+    splatSize: { value: B.splatSize, min: 0.2, max: 3, step: 0.05, label: "splat size" },
+    mist: { value: B.mist, min: 0, max: 80, step: 1, label: "mist puffs" },
+    mistSize: { value: B.mistSize, min: 0.2, max: 3, step: 0.05, label: "mist size" },
+  }));
+  Object.assign(X, useControls("shatter", {
+    speed: { value: X.speed, min: 0.2, max: 3, step: 0.05, label: "fly speed" },
+    spin: { value: X.spin, min: 0, max: 3, step: 0.05, label: "spin" },
+    life: { value: X.life, min: 0.4, max: 4, step: 0.05, label: "life (s)" },
+  }));
+  // Fire the effects on the spot: the blast alone (ball unharmed), or the full mine death
+  const blastAtBall = () => {
+    const g = group.current;
+    if (!g) return;
+    const { up } = axesOf(g.quaternion);
+    previewBlast.current?.fire(g.position.clone().round().sub(up));
+  };
+  useControls("fx preview", {
+    "explosion at ball": button(() => blastAtBall()),
+    "mine death": button(() => {
+      blastAtBall();
+      hazardBus.kill?.("blast");
+    }),
+    "blood only": button(() => {
+      const g = group.current;
+      if (g) fx.current?.blood(g.position.clone(), axesOf(g.quaternion).up, 1);
+    }),
+  });
   const tunnel = useRef();
   const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
   // Level controls, one folder per dusty block: density = particles per
@@ -437,7 +512,12 @@ export default function Player({ positions }) {
     warpUniforms.uWarp.value = 0;
     warpUniforms.uStretch.value = 0;
     tunnel.current?.hide();
-    if (squash.current) squash.current.rotation.y = 0;
+    dying.current = false;
+    fx.current?.clear();
+    if (squash.current) {
+      squash.current.rotation.set(0, 0, 0);
+      squash.current.visible = true;
+    }
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
     timeline.current?.kill();
@@ -455,6 +535,81 @@ export default function Player({ positions }) {
     lastPosition.current.copy(START_POSITION);
     startIdle();
   };
+
+  // ---------------------------------------------------------------- hazard deaths
+  // Called by hazard blocks (hazards.js). The move in progress is cut off,
+  // the ball is held, popped and deflated, then the level restarts.
+  //   spikes: the teeth punch in, a jolt, then it sags flat on them hissing
+  //   pit:    it drops through the lid onto the stakes, then sags
+  //   mine-click: frozen on the plate (the mine then calls "blast")
+  //   blast:  thrown up and shredded in the fireball
+  const die = (kind) => {
+    if (kind === "blast") return blastDeath();
+    if (dying.current) return;
+    dying.current = true;
+    timeline.current?.kill();
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
+    queued.current = null;
+    rollTo.current = null;
+    busy.current = true;
+    idleTween.current?.kill();
+    const g = group.current;
+    const k = squash.current;
+    const { up } = axesOf(g.quaternion);
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    if (kind === "mine-click") {
+      // pressed onto the plate: a little squash, and hold still
+      tl.to(sq, { s: 0.9, duration: 0.06, ease: "power2.out", onUpdate: applySquash });
+      return;
+    }
+    shake.current = 0.08;
+    if (kind === "pit") {
+      const down = g.position.clone().round().addScaledVector(up, -0.45);
+      tl.to(g.position, { x: down.x, y: down.y, z: down.z, duration: 0.34, ease: "power2.in" });
+    } else {
+      const p0 = g.position.clone();
+      const hit = p0.clone().addScaledVector(up, 0.1);
+      tl.to(g.position, { x: hit.x, y: hit.y, z: hit.z, duration: 0.05, ease: "power2.out" })
+        .to(g.position, { x: p0.x, y: p0.y, z: p0.z, duration: 0.12, ease: "power2.in" });
+    }
+    tl.call(playPop);
+    tl.call(() => fx.current?.blood(g.position.clone(), up, kind === "pit" ? 0.45 : 0.6));
+    // deflate: sag flat and spread, shuddering as the air goes
+    tl.to(sq, { s: 0.3, duration: 0.6, ease: "power3.out", onUpdate: applySquash });
+    if (k) tl.to(k.rotation, { z: 0.09, duration: 0.04, repeat: 9, yoyo: true, ease: "sine.inOut" }, "<");
+    tl.to({}, { duration: 0.8 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  const blastDeath = () => {
+    if (!dying.current) die("mine-click"); // freeze first if the click was missed
+    timeline.current?.kill();
+    playPop();
+    shake.current = fxSettings.explosion.shake;
+    const g = group.current;
+    const { up } = axesOf(g.quaternion);
+    // the ball shatters into its triangles and sprays blood; the real ball hides
+    if (ball.current) fx.current?.shatter(ball.current, g.position.clone(), up);
+    fx.current?.blood(g.position.clone(), up, 1.4);
+    if (squash.current) squash.current.visible = false;
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    tl.to({}, { duration: 2.2 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  useEffect(() => {
+    hazardBus.kill = die;
+    return () => {
+      if (hazardBus.kill === die) hazardBus.kill = null;
+    };
+  });
 
   // ---------------------------------------------------------------- turning
   // Rotate about the ball's own up axis (works on floors, walls and ceilings)
@@ -991,10 +1146,23 @@ export default function Player({ positions }) {
     camFollow.current.addScaledVector(camFollowVel.current, dt);
     camQuat.current.slerp(_worldQuat, 1 - Math.exp(-CAM_TURN_RATE * dt));
 
+    const C = cam.current;
+    CAMERA_OFFSET.set(C.side, C.height, C.distance);
     _camTarget.copy(CAMERA_OFFSET).applyQuaternion(camQuat.current).add(camFollow.current);
     state.camera.position.copy(_camTarget);
     state.camera.up.set(0, 1, 0).applyQuaternion(camQuat.current);
-    state.camera.lookAt(_worldPos);
+    _lookAt.set(0, C.lookHeight, -C.lookAhead).applyQuaternion(camQuat.current).add(_worldPos);
+    state.camera.lookAt(_lookAt);
+    if (state.camera.fov !== C.fov) {
+      state.camera.fov = C.fov;
+      state.camera.updateProjectionMatrix();
+    }
+    if (shake.current > 0.002) {
+      state.camera.position.x += (Math.random() - 0.5) * shake.current;
+      state.camera.position.y += (Math.random() - 0.5) * shake.current;
+      state.camera.position.z += (Math.random() - 0.5) * shake.current;
+      shake.current *= Math.exp(-dt * 7);
+    }
 
     // Blob shadow on the floor below, along the ball's own gravity
     const { up } = axesOf(_worldQuat);
@@ -1034,6 +1202,8 @@ export default function Player({ positions }) {
       </group>
 
       <Dust ref={dust} />
+      <DeathFX ref={fx} hasBlock={hasBlock} />
+      <Explosion ref={previewBlast} />
       <WarpTunnel ref={tunnel} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}
