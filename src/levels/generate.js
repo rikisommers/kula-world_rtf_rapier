@@ -18,14 +18,17 @@ import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_L
 // What each theme can build with. floor/accent/extra come from THEMES;
 // slippery = the slide block, hazards = the trap blocks it uses (issue #20):
 // x spike strip, p pit trap, b buried mine. Every theme has some.
+// breakable = what its breakable walls are built of (#29: the rifle shoots
+// them out): y clay brick, j red brick, a thin ice.
 const KIT = {
-  Sand: { slippery: null, hazards: ["b", "x"] },
-  Tarmac: { slippery: null, hazards: ["x"] },
-  "Long Grass": { slippery: null, hazards: ["p", "x"] },
-  Moss: { slippery: "u", hazards: ["x", "p"] },
-  Ice: { slippery: "k", hazards: ["x"] },
+  Sand: { slippery: null, hazards: ["b", "x"], breakable: "y" },
+  Tarmac: { slippery: null, hazards: ["x"], breakable: "j" },
+  "Long Grass": { slippery: null, hazards: ["p", "x"], breakable: "j" },
+  Moss: { slippery: "u", hazards: ["x", "p"], breakable: "j" },
+  Ice: { slippery: "k", hazards: ["x"], breakable: "a" },
 };
-const kitOf = (theme) => KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazards: ["p", "x"] } : { slippery: null, hazards: ["x"] });
+const kitOf = (theme) =>
+  KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazards: ["p", "x"], breakable: "y" } : { slippery: null, hazards: ["x"], breakable: "y" });
 
 // Rations (issue #31) and how often each comes up
 const RATIONS = [["pouch", 0.35], ["can", 0.3], ["cigs", 0.2], ["joint", 0.15]];
@@ -150,6 +153,11 @@ const layout = (theme, h, seed) => {
   const spots = []; // free tops on floor planes for rations and supply drops
   const trap = () => pickOf(kit.hazards);
   let slides = 0;
+  // Breakable walls, on levels with a gun drop (see the drops below). Every
+  // block can be climbed, so a wall never shuts a passage: it's a climb up
+  // and over, or a shortcut for whoever shoots it out.
+  const armed = h > 0.1;
+  let walls = armed ? 1 + Math.round(h * 2) : 0;
   planes.forEach((P, pi) => {
     const cells = new Map();
     const put = (u, v, t, mat, tag) => cells.set(`${u},${v},${t}`, { u, v, t, mat, tag });
@@ -194,20 +202,29 @@ const layout = (theme, h, seed) => {
       const kind = gap ? "gap" : P.facing === "floor" && roll < trapOdds ? "trap" : canSlide && roll < trapOdds + 0.25 * h ? "slide" : "path";
       if (kind === "slide") slides++;
       const from = gap === 2 ? 1 : int(1, len - gap + 1);
+      const arch = P.style === "colonnade" && kind === "path" && r() < 0.6;
+      const walled = kind === "path" && walls > 0 && r() < 0.4;
+      if (walled) walls--;
       for (let s = 1; s <= len; s++) {
         if (kind === "gap" && s >= from && s < from + gap) continue;
         const u = S * p[0] + du * s, v = S * p[1] + dv * s;
         const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floor;
         put(u, v, L, mat);
         if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L, trap()]);
-        else if (P.facing === "floor" && kind !== "slide" && s === 2 && r() < 0.6) coinsAt.push([pi, u, v, L]);
+        else if (P.facing === "floor" && kind !== "slide" && s === 2 && r() < 0.6 && !walled) coinsAt.push([pi, u, v, L]);
         else if (P.facing === "floor" && kind === "path" && s !== 2) spots.push([pi, u, v, L]);
       }
       // a gateway arch over the middle of the passage
-      if (P.style === "colonnade" && kind === "path" && r() < 0.6) {
-        const u = S * p[0] + du * 2, v = S * p[1] + dv * 2;
-        for (let t = L + 1; t <= L + 3; t++) [-1, 1].forEach((sd) => put(u + dv * sd, v + du * sd, t, stone));
-        [-1, 0, 1].forEach((sd) => put(u + dv * sd, v + du * sd, L + 4, stone));
+      const mu = S * p[0] + du * 2, mv = S * p[1] + dv * 2;
+      if (arch) {
+        for (let t = L + 1; t <= L + 3; t++) [-1, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, t, stone));
+        [-1, 0, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, L + 4, stone));
+      }
+      // a breakable wall across the middle: a bricked-up gateway under an
+      // arch, otherwise a wall two or three high
+      if (walled) {
+        const tall = arch ? 3 : int(2, 3);
+        for (let t = L + 1; t <= L + tall; t++) put(mu, mv, t, kit.breakable);
       }
     });
     // obelisks standing off the corners, well clear of the maze
