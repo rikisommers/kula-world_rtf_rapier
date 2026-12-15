@@ -4,6 +4,7 @@
 import { playerTracker } from "./stores/useGame.jsx";
 
 export const hazardBus = { kill: null };
+if (import.meta.env?.DEV) window.__hazardBus = hazardBus; // poke deaths from the console / tests
 
 export const killBall = (kind, data) => hazardBus.kill?.(kind, data);
 

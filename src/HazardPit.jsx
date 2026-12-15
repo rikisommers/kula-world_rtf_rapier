@@ -42,6 +42,7 @@ export default function HazardPit({ position }) {
   const hinge = useRef(); // sits on the entry edge; the lid hangs off it
   const lid = useRef();
   const sprung = useRef(false);
+  const sprungAt = useRef(0);
   const tween = useRef(null);
   const last = useRef(new THREE.Vector3(playerTracker.x, playerTracker.y, playerTracker.z));
   const heading = useRef(new THREE.Vector3(0, 0, -1)); // the ball's last horizontal move
@@ -63,8 +64,17 @@ export default function HazardPit({ position }) {
     }
     last.current.set(playerTracker.x, playerTracker.y, playerTracker.z);
 
+    // Survived it (health, #31) and climbed out: the lid swings shut again
+    if (sprung.current && !ballOn(position, 0.7) && performance.now() - sprungAt.current > 1500) {
+      sprung.current = false;
+      tween.current?.kill();
+      const q0 = hinge.current.quaternion.clone();
+      const s = { t: 0 };
+      tween.current = gsap.to(s, { t: 1, duration: 0.5, ease: "bounce.out", onUpdate: () => hinge.current?.quaternion.slerpQuaternions(q0, new THREE.Quaternion(), s.t) });
+    }
     if (sprung.current || !ballOn(position, TRIGGER)) return;
     sprung.current = true;
+    sprungAt.current = performance.now();
 
     // Hinge on the edge facing where the ball came from; the far side drops
     const back = heading.current.clone().negate();

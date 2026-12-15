@@ -23,12 +23,12 @@ export const ROUND_SECONDS = 120; // time limit per level
 export const LEVEL_ORDER = RAMP; // "next level" order: easiest to hardest (issue #21)
 const TIME_BONUS = 10; // points per second left
 
-const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0 };
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, holstered: false, droppedGun: null, broken: [], health: 100, effects: {}, hitAt: 0, timeAdded: 0 };
 
 // Supply drops (issue #30): what each crate holds
 export const DROP_ROUNDS = 30;
 
-const useGame = create(subscribeWithSelector((set) =>
+const useGame = create(subscribeWithSelector((set, get) =>
 {
 
 
@@ -104,10 +104,47 @@ const useGame = create(subscribeWithSelector((set) =>
           }),
         setLevelBlocks: (levelBlocks) => set({ levelBlocks }),
 
+        // After-death scene (#27): { kind, label, at, duration } while it plays
+        afterlife: null,
+
         // ------------------------------ WEAPON (issues #29, #30)
         gun: false,
         ammo: 0,
         dropRounds: DROP_ROUNDS, // rounds in each crate (Leva "supply drop")
+        // Spend a round; false when the magazine is empty
+        fire: () => {
+          if (get().ammo <= 0) return false;
+          set((state) => ({ ammo: state.ammo - 1 }));
+          return true;
+        },
+        // ------------------------------ HEALTH (issue #31)
+        health: 100,
+        effects: {}, // name -> time (performance.now() / 1000) it wears off
+        hitAt: 0, // when the ball was last hurt (HUD flash)
+        timeAdded: 0, // seconds rations have put on the clock (Timer adds them)
+        // Take damage; returns the health left (0 = dead)
+        hurt: (amount) => {
+          const health = Math.max(0, get().health - amount);
+          set({ health, hitAt: performance.now() });
+          return health;
+        },
+        heal: (amount, max = 100) => set((state) => ({ health: Math.min(max, state.health + amount) })),
+        addTime: (seconds) =>
+          set((state) => ({ timeAdded: state.timeAdded + seconds, startTime: state.startTime + seconds * 1000 })),
+        addEffect: (name, seconds) =>
+          set((state) => ({ effects: { ...state.effects, [name]: performance.now() / 1000 + seconds } })),
+
+        // Blocks shot to pieces this attempt, as "x,y,z" (Level drops them)
+        broken: [],
+        // Holster (H): the rifle goes on the ball's back and can't fire
+        holstered: false,
+        toggleHolster: () => set((state) => (state.gun ? { holstered: !state.holstered } : {})),
+        // Drop (G): the rifle lies where the ball was, { position, quaternion }
+        // in world space; rolling back over it picks it up (ammo stays with you)
+        droppedGun: null,
+        dropGun: (pose) => set((state) => (state.gun ? { gun: false, holstered: false, droppedGun: pose } : {})),
+        pickUpGun: () => set({ gun: true, holstered: false, droppedGun: null }),
+        breakBlock: (cell) => set((state) => ({ broken: [...state.broken, `${cell.x},${cell.y},${cell.z}`] })),
         // A supply crate was opened: the gun crate gives the rifle and a
         // magazine, the ammo crate more rounds (kept even without the gun)
         collectDrop: (kind) =>

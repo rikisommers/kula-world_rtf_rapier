@@ -10,6 +10,7 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import useGame from "./stores/useGame.jsx";
 import { ballOn, killBall } from "./hazards.js";
+import { withDeathFx } from "./deaths.js";
 import Explosion from "./Explosion.jsx";
 
 const URL = "./hazard-mine.glb";
@@ -67,7 +68,7 @@ export default function HazardMine({ position }) {
       if (s.fuse <= 0) {
         mineRef.current.visible = false;
         scorch.current.visible = true;
-        blast.current?.fire();
+        withDeathFx("mine", () => blast.current?.fire()); // the mine's own blast size (Leva "death: mine")
         killBall("blast");
       }
     }

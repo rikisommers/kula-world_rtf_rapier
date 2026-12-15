@@ -30,10 +30,15 @@ export const MATERIALS = {
   "spike strip": ["x", "#6b6f75"],
   "pit trap": ["p", "#7a8a4a"],
   "buried mine": ["b", "#c9a46a"],
+  // breakable: the rifle (#29) shoots them out
+  "clay brick": ["y", "#b5653a"],
+  "red brick": ["j", "#9c2f25"],
+  "thin ice": ["a", "#d6f1fb"],
 };
 export const NAME = Object.fromEntries(Object.entries(MATERIALS).map(([n, [c]]) => [c, n]));
 export const SWATCH = Object.fromEntries(Object.values(MATERIALS));
 export const HAZARD = new Set(["x", "p", "b"]);
+export const BREAKABLE = new Set(["y", "j", "a"]);
 
 // Brush list: the theme's blocks first, then the rest
 export const paletteFor = (themeId) => {

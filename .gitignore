@@ -8,3 +8,7 @@ design/moodboard/
 # regenerable from kula_assets.blend; the GLBs embed them
 design/blender/bakes/
 *.blend1
+
+# third-party model downloads: credited in SOURCE.md, not redistributed
+design/blender/weapons/*/*
+!design/blender/weapons/*/SOURCE.md

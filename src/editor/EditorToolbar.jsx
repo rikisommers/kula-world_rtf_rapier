@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 import useEditor, { cellKey } from "./editorStore.js";
 import { ASPECTS } from "./aspects.js";
-import { paletteFor, NAME, SWATCH, HAZARD, playTest, startFromLevel, newLevel, openFile, pasteJSON, download, copyJSON, exitEditor } from "./actions.js";
+import { paletteFor, NAME, SWATCH, HAZARD, BREAKABLE, playTest, startFromLevel, newLevel, openFile, pasteJSON, download, copyJSON, exitEditor } from "./actions.js";
 import { measureLevel, difficultyLabel } from "../levels/difficulty.js";
 import { LEVELS } from "../levels/index.js";
 import { THEMES } from "../levels/themes.js";
@@ -113,7 +113,7 @@ export default function EditorToolbar() {
               }}
               title={m.name}
             >
-              <span className="chip" style={{ background: SWATCH[m.code] }}>{HAZARD.has(m.code) ? "!" : ""}</span>
+              <span className="chip" style={{ background: SWATCH[m.code] }}>{HAZARD.has(m.code) ? "!" : BREAKABLE.has(m.code) ? "✕" : ""}</span>
               <span className="name">{m.name}</span>
             </button>
           ))}
