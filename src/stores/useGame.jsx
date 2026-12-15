@@ -25,7 +25,7 @@ const TIME_BONUS = 10; // points per second left
 
 const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null };
 
-export default create(subscribeWithSelector((set) =>
+const useGame = create(subscribeWithSelector((set) =>
 {
 
 
@@ -186,3 +186,8 @@ export default create(subscribeWithSelector((set) =>
       },
     }
 }))
+
+export default useGame;
+
+// Dev-only handle for automated play-tests (screenshots, input bugs)
+if (import.meta.env.DEV) window.__kula = { useGame, playerTracker };
