@@ -38,8 +38,9 @@ export const path = (points, material) => {
 // A level's block list: later entries replace earlier ones in the same cell,
 // `remove` empties cells (gaps), `coins` puts coins on cells, `keys` turns
 // cells into key blocks, `end` marks the end block, `drops` has a drone deliver
-// a supply crate onto a cell: [x, y, z, "gun" | "ammo"] (issue #30).
-export const level = ({ blocks, remove = [], coins = [], keys = [], end = null, drops = [] }) => {
+// a supply crate onto a cell: [x, y, z, "gun" | "ammo"] (issue #30), `rations`
+// lays one on a cell: [x, y, z, "can" | "pouch" | "cigs" | "joint"] (issue #31).
+export const level = ({ blocks, remove = [], coins = [], keys = [], end = null, drops = [], rations = [] }) => {
   const cells = new Map();
   // items are single blocks (cube) or lists of them (box, path)
   blocks
@@ -54,10 +55,12 @@ export const level = ({ blocks, remove = [], coins = [], keys = [], end = null, 
     const b = cells.get(key(x, y, z));
     cells.set(key(x, y, z), [x, y, z, "key", b ? b[4] : "c"]);
   });
-  drops.forEach(([x, y, z, drop]) => {
+  const option = (x, y, z, opts) => {
     const b = cells.get(key(x, y, z));
-    if (b) cells.set(key(x, y, z), [b[0], b[1], b[2], b[3], b[4], b[5] ?? false, { ...(b[6] || {}), drop }]);
-  });
+    if (b) cells.set(key(x, y, z), [b[0], b[1], b[2], b[3], b[4], b[5] ?? false, { ...(b[6] || {}), ...opts }]);
+  };
+  drops.forEach(([x, y, z, drop]) => option(x, y, z, { drop }));
+  rations.forEach(([x, y, z, ration]) => option(x, y, z, { ration }));
   if (end) cells.set(key(...end), [...end, "end", "c"]);
   if (!cells.has(key(0, -1, 0))) throw new Error("a level needs a block under the start (0, -1, 0)");
   return [...cells.values()];

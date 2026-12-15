@@ -25,6 +25,7 @@ const JUMPS = {
   run: { tiles: 3, time: 0.6, height: 1.25 },
 };
 const MAX_FALL_TILES = 12;
+const MAX_JUMP_HEIGHT = 2; // the biggest jumpHeight in Player.jsx's ball physics
 const SLIPPERY = { u: 0.22, k: 0.18 }; // material -> seconds per tile
 const WARP = "v";
 // Hazard materials (issue #20). They only trigger on a block's top face.
@@ -186,7 +187,9 @@ const makeRules = (L) => {
     // jumps
     const J = JUMPS[kind];
     let to = add(pos, mul(fwd, J.tiles));
-    const clearance = Math.ceil(J.height);
+    // clear for the highest-jumping ball too (the basketball's arc is twice as
+    // tall, Player.jsx BALL_PHYSICS), so a route works whichever ball you have
+    const clearance = Math.ceil(J.height * MAX_JUMP_HEIGHT);
     for (let i = 1; i <= J.tiles && !eq(to, pos); i++) {
       const c = add(pos, mul(fwd, i));
       for (let h = 0; h <= clearance; h++) if (has(add(c, mul(up, h)))) to = pos;
@@ -383,6 +386,9 @@ export function measureLevel(blocks, { timeLimit = DEFAULT_TIME_LIMIT, weights =
     metrics: { ...m, nearHazards: nearHazards.size, easyFalls, deadEnds, reachable: seen.size, stuck: seen.size - ok.size },
     parts,
     route: route.states.map((s) => s.pos),
+    // the moves along it: forward (roll, climb or edge), left, right, back,
+    // walk or run (jumps); tools/tests replay these in the game
+    moves: route.moves.map((mv) => (mv.jump ? mv.jump : ["roll", "climb", "edge", "forward"].includes(mv.kind) ? "forward" : mv.kind)),
   };
 }
 

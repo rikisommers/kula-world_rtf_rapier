@@ -16,15 +16,19 @@ import { cube, level } from "./build.js";
 import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_LIMIT } from "./difficulty.js";
 
 // What each theme can build with. floor/accent/extra come from THEMES;
-// slippery = the slide block, hazard = the trap block (issue #20).
+// slippery = the slide block, hazards = the trap blocks it uses (issue #20):
+// x spike strip, p pit trap, b buried mine. Every theme has some.
 const KIT = {
-  Sand: { slippery: null, hazard: "b" },
-  Tarmac: { slippery: null, hazard: "x" },
-  "Long Grass": { slippery: null, hazard: "p" },
-  Moss: { slippery: "u", hazard: null },
-  Ice: { slippery: "k", hazard: null },
+  Sand: { slippery: null, hazards: ["b", "x"] },
+  Tarmac: { slippery: null, hazards: ["x"] },
+  "Long Grass": { slippery: null, hazards: ["p", "x"] },
+  Moss: { slippery: "u", hazards: ["x", "p"] },
+  Ice: { slippery: "k", hazards: ["x"] },
 };
-const kitOf = (theme) => KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazard: "p" } : { slippery: null, hazard: null });
+const kitOf = (theme) => KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazards: ["p", "x"] } : { slippery: null, hazards: ["x"] });
+
+// Rations (issue #31) and how often each comes up
+const RATIONS = [["pouch", 0.35], ["can", 0.3], ["cigs", 0.2], ["joint", 0.15]];
 
 // Seeded random (mulberry32)
 const rng = (seed) => {
@@ -142,7 +146,10 @@ const layout = (theme, h, seed) => {
   // ---- each plane's blocks in its own coordinates: [u, v, t, material]
   // (u along a, v along b, t along n)
   const coinsAt = [];
-  const hazardsAt = [];
+  const hazardsAt = []; // [plane, u, v, t, material]
+  const spots = []; // free tops on floor planes for rations and supply drops
+  const trap = () => pickOf(kit.hazards);
+  let slides = 0;
   planes.forEach((P, pi) => {
     const cells = new Map();
     const put = (u, v, t, mat, tag) => cells.set(`${u},${v},${t}`, { u, v, t, mat, tag });
@@ -154,8 +161,20 @@ const layout = (theme, h, seed) => {
         // some nodes are 3x3 plazas: room to move, and two plazas side by
         // side are only a walk jump apart
         const start = pi === 0 && k === 0 && i === Math.floor(P.w / 2);
-        if (start || r() < 0.45 - 0.25 * h)
+        if (start || r() < 0.45 - 0.25 * h) {
           for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floor);
+          if (P.facing === "floor") {
+            // a trap in the plaza to go round, coins and room for supplies
+            const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+            const trapAt = !start && r() < 0.25 + 0.4 * h ? int(0, 7) : -1;
+            ring.forEach(([du, dv], j) => {
+              const c = [pi, S * i + du, S * k + dv, L];
+              if (j === trapAt) hazardsAt.push([...c, trap()]);
+              else if (r() < 0.25) coinsAt.push(c);
+              else spots.push(c);
+            });
+          }
+        }
         // the column under the node: down to the lowest terrace, and further
         // under a colonnade or ziggurat
         const depth = P.style === "plaza" ? 0 : L + int(1, 2 + Math.round(h * 2));
@@ -168,15 +187,21 @@ const layout = (theme, h, seed) => {
       // a gap (jump it, or go round underneath), a trap, a slide, or plain
       const roll = r();
       const gap = roll < 0.3 * h ? (r() < h ? 2 : 1) : 0;
-      const kind = gap ? "gap" : P.facing === "floor" && kit.hazard && roll < 0.55 * h ? "trap" : kit.slippery && roll < 0.75 * h ? "slide" : "path";
+      const trapOdds = 0.3 * h + 0.15 + 0.25 * h;
+      // slides only on floors, and two at most: the sides and underside of a
+      // mud or ice strip can leave the ball sliding nowhere (stuck)
+      const canSlide = kit.slippery && P.facing === "floor" && slides < 2;
+      const kind = gap ? "gap" : P.facing === "floor" && roll < trapOdds ? "trap" : canSlide && roll < trapOdds + 0.25 * h ? "slide" : "path";
+      if (kind === "slide") slides++;
       const from = gap === 2 ? 1 : int(1, len - gap + 1);
       for (let s = 1; s <= len; s++) {
         if (kind === "gap" && s >= from && s < from + gap) continue;
         const u = S * p[0] + du * s, v = S * p[1] + dv * s;
         const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floor;
         put(u, v, L, mat);
-        if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L]);
-        else if (P.facing === "floor" && kind === "path" && s === 2 && r() < 0.4) coinsAt.push([pi, u, v, L]);
+        if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L, trap()]);
+        else if (P.facing === "floor" && kind !== "slide" && s === 2 && r() < 0.6) coinsAt.push([pi, u, v, L]);
+        else if (P.facing === "floor" && kind === "path" && s !== 2) spots.push([pi, u, v, L]);
       }
       // a gateway arch over the middle of the passage
       if (P.style === "colonnade" && kind === "path" && r() < 0.6) {
@@ -234,9 +259,13 @@ const layout = (theme, h, seed) => {
   // Each sits on a dead end; it sends you to the other plane's portal, landing
   // on that plane's face ("warpUp"), and that one sends you back.
   const nodeAt = (P, [i, k]) => world(P, S * i, S * k, P.lift(i, k));
-  const deadEnds = planes.map((P) => shuffle([...P.degree.entries()].filter(([n, d]) => d === 1 && n !== "0,0").map(([n]) => n.split(",").map(Number))));
+  // the start block (plane 0's node mid,0) stays plain: no portal, key or end
+  const startNode = `${Math.floor(P0.w / 2)},0`;
+  const deadEnds = planes.map((P, pi) =>
+    shuffle([...P.degree.entries()].filter(([n, d]) => d === 1 && n !== "0,0" && !(pi === 0 && n === startNode)).map(([n]) => n.split(",").map(Number))),
+  );
   // nodes already holding a portal, key or the end
-  const used = planes.map(() => new Set(["0,0"]));
+  const used = planes.map((_, pi) => new Set(["0,0", ...(pi === 0 ? [startNode] : [])]));
   const take = (pi) => {
     const n = deadEnds[pi].pop() ?? null;
     if (n) used[pi].add(nk(n));
@@ -262,7 +291,6 @@ const layout = (theme, h, seed) => {
     if (!deadEnds[pi].length) {
       // out of dead ends: any free node, farthest last
       deadEnds[pi] = [...P.dist.keys()].filter((k) => !used[pi].has(k)).map((k) => k.split(",").map(Number));
-      if (pi === 0) deadEnds[pi] = deadEnds[pi].filter(([i, k]) => !(i === Math.floor(P.w / 2) && k === 0)); // not the start
     }
     deadEnds[pi].sort((m, n) => P.dist.get(nk(m)) - P.dist.get(nk(n)));
     return take(pi);
@@ -280,12 +308,29 @@ const layout = (theme, h, seed) => {
 
   const blocks = planes.flatMap((P) => P.cells.map(({ u, v, t, mat }) => cube(...world(P, u, v, t), mat)));
   portals.forEach(([A, B, up]) => blocks.push(cube(...A, "v", false, { warpTo: B, warpUp: up })));
-  hazardsAt.forEach(([pi, u, v, t]) => blocks.push(cube(...world(planes[pi], u, v, t), kit.hazard)));
+  hazardsAt.forEach(([pi, u, v, t, mat]) => blocks.push(cube(...world(planes[pi], u, v, t), mat)));
+
+  // supplies on free floor tops: rations (more when hard, the clock is
+  // tighter), a gun crate near the start and ammo further in
+  const at = (c) => world(planes[c[0]], c[1], c[2], c[3]);
+  const free = shuffle(spots.filter((c) => !hazardsAt.some((d) => d.slice(0, 4) + "" === c + "")));
+  const rations = [];
+  for (let t = 0; t < 1 + Math.round(h * 2) && free.length; t++) {
+    let x = r();
+    const kind = RATIONS.find(([, p]) => (x -= p) < 0)?.[0] ?? "pouch";
+    rations.push([...at(free.pop()), kind]);
+  }
+  const drops = [];
+  const near = free.findIndex((c) => c[0] === 0);
+  if (h > 0.1 && near >= 0) drops.push([...at(free.splice(near, 1)[0]), "gun"]);
+  if (h > 0.1 && free.length) drops.push([...at(free.pop()), "ammo"]);
   return {
     blocks,
-    coins: coinsAt.map(([pi, u, v, t]) => world(planes[pi], u, v, t)),
+    coins: coinsAt.map(at),
     keys,
     end,
+    rations,
+    drops,
   };
 };
 
@@ -294,6 +339,10 @@ const build = (theme, h, seed) => {
   try {
     const L = layout(theme, h, seed);
     const blocks = level(L);
+    // the ball starts on (0, -1, 0): it must be a plain block (a portal there
+    // fires the moment the level starts)
+    const start = blocks.find((b) => b[0] === 0 && b[1] === -1 && b[2] === 0);
+    if (start[3] !== "cube" || start[4] === "v" || start[6]) return null;
     // keys are only collectable if nothing sits on top of them
     const filled = new Set(blocks.map((b) => `${b[0]},${b[1]},${b[2]}`));
     if (L.keys.some(([x, y, z]) => filled.has(`${x},${y + 1},${z}`))) return null;
@@ -307,7 +356,9 @@ const build = (theme, h, seed) => {
 // generateLevel({ theme, tier: 1..7, seed }), or { target: score } instead of
 // a tier. Returns the closest level it found: { blocks, measure, hardness,
 // tries }, or null if nothing it built was solvable.
-export function generateLevel({ theme, tier, target, seed = 1, tolerance = 0.5, tries = 80 }) {
+// `accept(blocks, measure)` can turn down levels it doesn't want (too big,
+// somewhere to get stuck): the search carries on past them.
+export function generateLevel({ theme, tier, target, seed = 1, tolerance = 0.5, tries = 80, accept = () => true }) {
   if (tier) target = tierTarget(tier);
   const hit = (score) => (tier ? tierOf(score) === tier && Math.abs(score - target) <= tolerance * 4 : Math.abs(score - target) <= tolerance);
   let h = Math.min(1, Math.max(0, (target - 1) / (MAX_SCORE - 4)));
@@ -320,6 +371,7 @@ export function generateLevel({ theme, tier, target, seed = 1, tolerance = 0.5, 
       h = Math.max(0, h - 0.05);
       continue;
     }
+    if (m?.solvable && !accept(blocks, m)) continue;
     if (m?.solvable) {
       const err = m.score - target;
       if (!best || Math.abs(err) < Math.abs(best.measure.score - target)) best = { blocks, measure: m, hardness: h, tries: i + 1 };

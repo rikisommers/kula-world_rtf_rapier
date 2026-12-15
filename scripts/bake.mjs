@@ -23,13 +23,22 @@ const LEVELS = [
 
 // hard levels stay compact: hard through jumps, traps and portals, not size
 const MAX_BLOCKS = 300;
+const MIN_COINS = 6;
+const TRAPS = ["x", "p", "b"]; // spike strip, pit trap, buried mine
 
 const out = LEVELS.map((l) => {
-  for (let seed = l.seed; seed < l.seed + 80; seed++) {
-    const g = generateLevel({ theme: THEMES[l.theme], tier: l.tier, seed });
-    if (g?.measure.tier !== l.tier || g.blocks.length > MAX_BLOCKS) continue;
+  for (let seed = l.seed; seed < l.seed + 100; seed++) {
+    // compact, nowhere you can get stuck (alive but unable to finish), at
+    // least one trap block (issue #20) and some coins to collect
+    const accept = (blocks, m) =>
+      blocks.length <= MAX_BLOCKS &&
+      m.metrics.stuck === 0 &&
+      blocks.some((b) => TRAPS.includes(b[4])) &&
+      blocks.filter((b) => b[5] === true).length >= MIN_COINS;
+    const g = generateLevel({ theme: THEMES[l.theme], tier: l.tier, seed, accept });
+    if (g?.measure.tier !== l.tier) continue;
     console.log(`${l.name}: tier ${g.measure.tier}, score ${g.measure.score}, par ${g.measure.par}s, ${g.blocks.length} blocks, seed ${seed}`);
-    const { route, ...difficulty } = g.measure; // measured here, not on every load
+    const { route, moves, ...difficulty } = g.measure; // measured here, not on every load
     return { ...l, seed, difficulty, blocks: g.blocks };
   }
   throw new Error(`${l.id}: no seed landed in tier ${l.tier}`);
