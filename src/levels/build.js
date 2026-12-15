@@ -37,8 +37,9 @@ export const path = (points, material) => {
 
 // A level's block list: later entries replace earlier ones in the same cell,
 // `remove` empties cells (gaps), `coins` puts coins on cells, `keys` turns
-// cells into key blocks, `end` marks the end block.
-export const level = ({ blocks, remove = [], coins = [], keys = [], end = null }) => {
+// cells into key blocks, `end` marks the end block, `drops` has a drone deliver
+// a supply crate onto a cell: [x, y, z, "gun" | "ammo"] (issue #30).
+export const level = ({ blocks, remove = [], coins = [], keys = [], end = null, drops = [] }) => {
   const cells = new Map();
   // items are single blocks (cube) or lists of them (box, path)
   blocks
@@ -52,6 +53,10 @@ export const level = ({ blocks, remove = [], coins = [], keys = [], end = null }
   keys.forEach(([x, y, z]) => {
     const b = cells.get(key(x, y, z));
     cells.set(key(x, y, z), [x, y, z, "key", b ? b[4] : "c"]);
+  });
+  drops.forEach(([x, y, z, drop]) => {
+    const b = cells.get(key(x, y, z));
+    if (b) cells.set(key(x, y, z), [b[0], b[1], b[2], b[3], b[4], b[5] ?? false, { ...(b[6] || {}), drop }]);
   });
   if (end) cells.set(key(...end), [...end, "end", "c"]);
   if (!cells.has(key(0, -1, 0))) throw new Error("a level needs a block under the start (0, -1, 0)");

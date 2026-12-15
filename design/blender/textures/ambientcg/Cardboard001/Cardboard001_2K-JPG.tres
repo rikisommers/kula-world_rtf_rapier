@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" load_steps=5 format=3 uid="acg_5bmq4xl2"]
+
+[ext_resource type="Texture2D" uid="uid://acg_sizd6m5r" id="Color" path="./Cardboard001_2K-JPG_Color.jpg"]
+[ext_resource type="Texture2D" uid="uid://acg_cw0ropij" id="Displacement" path="./Cardboard001_2K-JPG_Displacement.jpg"]
+[ext_resource type="Texture2D" uid="uid://acg_wbq4xasz" id="Roughness" path="./Cardboard001_2K-JPG_Roughness.jpg"]
+[ext_resource type="Texture2D" uid="uid://acg_7vl65q8k" id="NormalGL" path="./Cardboard001_2K-JPG_NormalGL.jpg"]
+[resource]
+albedo_texture = ExtResource("Color")
+roughness_texture = ExtResource("Roughness")
+roughness_texture_channel = 4
+normal_texture = ExtResource("NormalGL")
+normal_enabled = true
+heightmap_texture = ExtResource("Displacement")
+heightmap_scale = 1.0
+heightmap_enabled = true

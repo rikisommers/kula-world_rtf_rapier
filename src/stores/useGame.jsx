@@ -23,7 +23,10 @@ export const ROUND_SECONDS = 120; // time limit per level
 export const LEVEL_ORDER = Object.keys(LEVELS); // "next level" order
 const TIME_BONUS = 10; // points per second left
 
-const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null };
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0 };
+
+// Supply drops (issue #30): what each crate holds
+export const DROP_ROUNDS = 30;
 
 export default create(subscribeWithSelector((set) =>
 {
@@ -100,6 +103,18 @@ export default create(subscribeWithSelector((set) =>
             return { ball: BALLS[(i + step + BALLS.length) % BALLS.length] };
           }),
         setLevelBlocks: (levelBlocks) => set({ levelBlocks }),
+
+        // ------------------------------ WEAPON (issues #29, #30)
+        gun: false,
+        ammo: 0,
+        dropRounds: DROP_ROUNDS, // rounds in each crate (Leva "supply drop")
+        // A supply crate was opened: the gun crate gives the rifle and a
+        // magazine, the ammo crate more rounds (kept even without the gun)
+        collectDrop: (kind) =>
+          set((state) => ({
+            gun: state.gun || kind === "gun",
+            ammo: state.ammo + state.dropRounds,
+          })),
 
         // A pickup was collected (see Pickup.jsx): coins score, keys also
         // count as keys and secrets
