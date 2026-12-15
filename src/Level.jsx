@@ -368,6 +368,28 @@ const levelPositions = useMemo(
   
 
 
+  // blocks shot to pieces (issue #29) drop out of the level until a restart
+  const broken = useGame((state) => state.broken);
+  const livePositions = useMemo(() => {
+    if (!broken.length) return levelPositions;
+    const gone = new Set(broken);
+    return levelPositions.filter((p) => !gone.has(`${p[0]},${p[1]},${p[2]}`));
+  }, [levelPositions, broken]);
+
+  // Stable React keys by cell, so breaking a block doesn't remount the rest
+  // (some levels stack two entries in one cell: those get a #n suffix)
+  const blockKeys = useMemo(() => {
+    const seen = new Map();
+    const keys = new Map();
+    levelPositions.forEach((p) => {
+      const k = `${p[0]},${p[1]},${p[2]}`;
+      const n = seen.get(k) ?? 0;
+      seen.set(k, n + 1);
+      keys.set(p, n ? `${k}#${n}` : k);
+    });
+    return keys;
+  }, [levelPositions]);
+
   const setLevelBlocks = useGame((state) => state.setLevelBlocks);
   useEffect(() => setLevelBlocks(levelPositions), [levelPositions]);
 
@@ -380,7 +402,7 @@ const levelPositions = useMemo(
       <Player
         objects={meshObjectsRef.current}
         blocks={blocks}
-        positions={levelPositions}
+        positions={livePositions}
       />
       <LongGrass positions={levelPositions} />
       <StatsGl />
@@ -394,9 +416,9 @@ const levelPositions = useMemo(
 
       <Background />
       <group ref={level}>
-        {levelPositions.map((position, index) => (
+        {livePositions.map((position, index) => (
             <Block
-              key={index}
+              key={blockKeys.get(position) ?? index}
               position={position.slice(0, 3)}
               blockType={position[3]}
               material={position[4]}

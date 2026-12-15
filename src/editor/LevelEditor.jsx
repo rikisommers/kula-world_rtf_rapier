@@ -43,6 +43,9 @@ export const MATERIALS = {
   "spike strip": "x",
   "pit trap": "p",
   "buried mine": "b",
+  "clay brick (breakable)": "y",
+  "red brick (breakable)": "j",
+  "thin ice (breakable)": "a",
 };
 const NAME = Object.fromEntries(Object.entries(MATERIALS).map(([n, c]) => [c, n]));
 
