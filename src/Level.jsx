@@ -46,9 +46,10 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [0, -1, -6, "cube",'u'],
     [0, -1, -7, "cube",'u'],
     [0, -1, -8, "cube",'e',true],
-    [0, -1, -9, "cube",'c'],
-    [0, -1, -10, "cube",'c'],
-    [0, -1, -11, "cube",'c'],
+    // dirt road after the mud: dust puffs as the ball rolls over it
+    [0, -1, -9, "cube",'d'],
+    [0, -1, -10, "cube",'d'],
+    [0, -1, -11, "cube",'d'],
     [0, 0, -12, "cube",'c'],
     [0, 1, -12, "cube",'c'],
     [0, 2, -12, "cube",'c'],
@@ -71,7 +72,6 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
 
     [1, -6, -8, "cube",'c'],
     [2, -6, -8, "cube",'c'],
-    [3, -6, -8, "cube",'c'],
     [4, -6, -8, "cube",'c'],
     [5, -6, -8, "cube",'c'],
 
@@ -140,6 +140,25 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [-5, -1, -1, "cube",'k'],
     [-5, -1, -2, "cube",'k'],
     [-5, -1, -3, "cube",'k'],
+    // x=6 tarmac court, x=-6 wood, x=7 random, x=-7 dirt (last tile with dust turned off)
+    [6, -1, 0, "cube",'t'],
+    [6, -1, -1, "cube",'t'],
+    [6, -1, -2, "cube",'t'],
+    [6, -1, -3, "cube",'t'],
+    [-6, -1, 0, "cube",'n'],
+    [-6, -1, -1, "cube",'n'],
+    [-6, -1, -2, "cube",'n'],
+    [-6, -1, -3, "cube",'n'],
+    [7, -1, 0, "cube",'r'],
+    [7, -1, -1, "cube",'r'],
+    [7, -1, -2, "cube",'r'],
+    // warp: end of the x=7 column -> the lower platform, and back
+    [7, -1, -3, "cube",'v', false, { warpTo: [3, -6, -8] }],
+    [3, -6, -8, "cube",'v', false, { warpTo: [7, -1, -3] }],
+    [-7, -1, 0, "cube",'d'],
+    [-7, -1, -1, "cube",'d'],
+    [-7, -1, -2, "cube",'d'],
+    [-7, -1, -3, "cube",'d', false, { dust: 0 }],
 
     // end
     [-2, -1, 0, "cube",'f'],
@@ -298,6 +317,11 @@ const { defaultBlock } = useControls("blocks", {
       moss: "o",
       mud: "u",
       "slippery ice": "k",
+      dirt: "d",
+      tarmac: "t",
+      wood: "n",
+      random: "r",
+      warp: "v",
     },
   },
 });
