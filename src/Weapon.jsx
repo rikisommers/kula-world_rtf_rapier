@@ -4,12 +4,15 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { useControls, button } from "leva";
 import { gsap } from "gsap";
-import useGame from "./stores/useGame.jsx";
+import useGame, { playerTracker } from "./stores/useGame.jsx";
 
 // Weapon (issue #29): once a supply crate has given the rifle (#30), the ball
 // wears a Rambo headband and carries an AK on its right side. F fires one
 // round straight ahead along the ball's facing; the first block in the line
 // takes the hit. Brick and thin-ice blocks break; anything else sparks.
+// H holsters the rifle (slung on the ball's back, can't fire); G drops it on
+// the block, and rolling back over it picks it up. With the rifle drawn the
+// camera comes in close behind the ball, near first person (WCAM).
 // Models: public/weapon.glb (headband, its two tails, the AK) and
 // public/breakables.glb, baked from the Weapons collection in
 // design/blender/kula_assets.blend.
@@ -18,6 +21,8 @@ useGLTF.preload(URL);
 
 export const BREAKABLE = { y: "#b58a5a", j: "#9c3b2a", a: "#d9eef7" }; // clay brick, red brick, thin ice
 const FIRE_KEYS = ["KeyF"];
+const HOLSTER_KEY = "KeyH";
+const DROP_KEY = "KeyG";
 
 // Tuning, edited live from the "weapon" Leva folder
 const W = {
@@ -29,10 +34,100 @@ const W = {
   gunZ: -0.12,
   sway: 1, // headband tail sway
   trail: 1, // how far the tails trail behind motion
+  bandHeight: 1.7, // headband stretched taller on the head
+  weave: 260, // cotton weave threads across the texture
+  weaveDepth: 0.0035, // weave bump strength
 };
+
+// Camera with the rifle drawn: close behind the ball, near first person.
+// Player.jsx blends its own camera toward this by WCAM.aim (0 = normal, 1 = armed).
+export const WCAM = { height: 1.05, distance: 0.85, side: 0.1, lookHeight: 0.75, lookAhead: 5, fov: 72, aim: 0 };
+
+// Rifle poses in the gear's frame (forward -Z): in hand on the right side, and
+// slung across the back with the barrel up over the left shoulder
+const BACK_POS = new THREE.Vector3(0.02, 0.04, 0.6);
+const BACK_QUAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.PI, Math.PI / 6, "ZYX"));
+// the strap goes round the ball in the plane of the slung rifle
+const STRAP_QUAT = new THREE.Quaternion().setFromUnitVectors(
+  new THREE.Vector3(0, 0, 1),
+  new THREE.Vector3(0, 0, -1).applyQuaternion(BACK_QUAT).cross(new THREE.Vector3(0, 0, 1)).normalize()
+);
 
 // Knot of the headband relative to the ball centre (from Blender, Z up -> Y up)
 const KNOT = new THREE.Vector3(0.001, 0.29, -0.443);
+
+// --------------------------------------------------------------- cotton weave
+// A plain weave drawn in the fragment shader over the baked cloth: threads
+// darken the colour in their gaps and bump the normal. Fades out where the
+// threads get smaller than a pixel, so it doesn't shimmer at a distance.
+const weaveUniforms = { uWeave: { value: W.weave }, uWeaveDepth: { value: W.weaveDepth } };
+const addWeave = (shader) => {
+  Object.assign(shader.uniforms, weaveUniforms);
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      "#include <common>",
+      `#include <common>
+       uniform float uWeave; uniform float uWeaveDepth;
+       float weaveH(vec2 uv) {
+         vec2 p = uv * uWeave;
+         vec2 c = floor(p); vec2 f = fract(p);
+         float over = mod(c.x + c.y, 2.0);
+         float warp = sin(f.y * 3.14159) * (0.75 + 0.25 * sin(f.x * 6.2832));
+         float weft = sin(f.x * 3.14159) * (0.75 + 0.25 * sin(f.y * 6.2832));
+         return mix(warp, weft, over);
+       }
+       float weaveFade(vec2 uv) { return clamp(1.6 - length(fwidth(uv * uWeave)) * 2.0, 0.0, 1.0); }`
+    )
+    .replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+       diffuseColor.rgb *= mix(1.0, 0.72 + 0.36 * weaveH(vMapUv), weaveFade(vMapUv));`
+    )
+    .replace(
+      "#include <normal_fragment_maps>",
+      `#include <normal_fragment_maps>
+       {
+         float h = weaveH(vMapUv) * uWeaveDepth * weaveFade(vMapUv);
+         vec2 dH = vec2(dFdx(h), dFdy(h));
+         vec3 sx = dFdx(-vViewPosition); vec3 sy = dFdy(-vViewPosition);
+         vec3 r1 = cross(sy, normal); vec3 r2 = cross(normal, sx);
+         float det = dot(sx, r1) * faceDirection;
+         normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+       }`
+    );
+};
+const weaveMaterial = (src) => {
+  const m = src.clone();
+  m.side = THREE.DoubleSide;
+  m.roughness = 1;
+  m.onBeforeCompile = addWeave;
+  m.customProgramCacheKey = () => "headband-weave";
+  return m;
+};
+
+// Taller band: stretch it up and down about its middle, then put each vertex
+// back at its own distance from the ball's centre, so its clearance from the
+// ball (and its thickness) stay as modelled and it can't clip into the ball.
+const stretchBand = (obj, k) => {
+  obj.traverse((n) => {
+    if (!n.isMesh) return;
+    const src = n.userData.srcGeometry ?? (n.userData.srcGeometry = n.geometry);
+    const g = src.clone();
+    g.computeBoundingBox();
+    const cy = (g.boundingBox.min.y + g.boundingBox.max.y) / 2;
+    const p = g.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const len = v.length();
+      v.y = cy + (v.y - cy) * k;
+      v.setLength(len);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    n.geometry = g;
+  });
+};
 
 // --------------------------------------------------------------- tail sway
 // Tails sway in the wind and trail behind the ball's motion: a vertex shader
@@ -48,6 +143,7 @@ const swayMaterial = (src) => {
   const m = src.clone();
   m.side = THREE.DoubleSide;
   m.onBeforeCompile = (shader) => {
+    addWeave(shader);
     Object.assign(shader.uniforms, tailUniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -82,8 +178,10 @@ const prepare = (obj, sway = false) => {
   c.traverse((n) => {
     if (!n.isMesh) return;
     n.castShadow = true;
-    if (sway) {
+    if (sway === "band") n.material = weaveMaterial(n.material);
+    else if (sway) {
       n.material = swayMaterial(n.material);
+      n.material.roughness = 1;
       n.frustumCulled = false;
     }
   });
@@ -101,6 +199,11 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     cooldown: { value: W.cooldown, min: 0.05, max: 1.5, step: 0.01, label: "fire delay (s)" },
     sway: { value: W.sway, min: 0, max: 3, step: 0.05, label: "headband sway" },
     trail: { value: W.trail, min: 0, max: 3, step: 0.05, label: "headband trail" },
+    bandHeight: { value: W.bandHeight, min: 1, max: 2.5, step: 0.05, label: "headband height" },
+    weave: { value: W.weave, min: 40, max: 600, step: 10, label: "weave threads" },
+    weaveDepth: { value: W.weaveDepth, min: 0, max: 0.02, step: 0.0005, label: "weave depth" },
+    "holster (H)": button(() => useGame.getState().toggleHolster()),
+    "drop (G)": button(() => dropRef.current?.()),
     "give rifle": button(() => useGame.setState((s) => ({ gun: true, ammo: Math.max(s.ammo, s.dropRounds) }))),
     "+30 rounds": button(() => useGame.setState((s) => ({ ammo: s.ammo + 30 }))),
     "take rifle": button(() => useGame.setState({ gun: false, ammo: 0 })),
@@ -109,16 +212,33 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
   Object.assign(W, v);
   tailUniforms.uSway.value = W.sway;
   tailUniforms.uTrail.value = W.trail;
+  weaveUniforms.uWeave.value = W.weave;
+  weaveUniforms.uWeaveDepth.value = W.weaveDepth;
+  const cv = useControls("weapon camera", {
+    height: { value: WCAM.height, min: 0, max: 3, step: 0.02 },
+    distance: { value: WCAM.distance, min: 0.3, max: 6, step: 0.05 },
+    side: { value: WCAM.side, min: -1.5, max: 1.5, step: 0.02, label: "side offset" },
+    lookHeight: { value: WCAM.lookHeight, min: -1, max: 3, step: 0.05, label: "look height" },
+    lookAhead: { value: WCAM.lookAhead, min: -2, max: 10, step: 0.1, label: "look ahead" },
+    fov: { value: WCAM.fov, min: 25, max: 110, step: 1 },
+  });
+  Object.assign(WCAM, cv);
+  const holstered = useGame((s) => s.holstered);
   const fireRef = useRef();
+  const dropRef = useRef();
   const gltf = useGLTF(URL);
   const parts = useMemo(
     () => ({
-      band: prepare(gltf.scene.getObjectByName("headband")),
+      band: prepare(gltf.scene.getObjectByName("headband"), "band"),
       tails: [prepare(gltf.scene.getObjectByName("headband_tail0"), true), prepare(gltf.scene.getObjectByName("headband_tail1"), true)],
       ak: prepare(gltf.scene.getObjectByName("ak47")),
     }),
     [gltf]
   );
+  useMemo(() => stretchBand(parts.band, W.bandHeight), [parts, v.bandHeight]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pose = useRef(); // the rifle's place: in hand <-> on the back
+  const strap = useRef();
+  const sling = useRef({ h: holstered ? 1 : 0 });
   const root = useRef();
   const gunRef = useRef();
   const muzzle = useRef();
@@ -138,7 +258,7 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
 
   const fire = () => {
     const state = useGame.getState();
-    if (!state.gun || last.current.cool > 0) return;
+    if (!state.gun || state.holstered || last.current.cool > 0) return;
     last.current.cool = W.cooldown;
     const g = root.current.parent; // the ball's group: position + facing, no roll
     g.getWorldPosition(_p);
@@ -178,11 +298,30 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     }
   };
 
+  // Drop: the rifle lies on the block where the ball is
+  const drop = () => {
+    const g = root.current?.parent;
+    if (!g || !useGame.getState().gun) return;
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    g.getWorldPosition(p);
+    g.getWorldQuaternion(q);
+    useGame.getState().dropGun({ position: p.toArray(), quaternion: q.toArray() });
+  };
+  dropRef.current = drop;
+
+  // Holster / draw: swing the rifle between its two places
+  useEffect(() => {
+    gsap.to(sling.current, { h: holstered ? 1 : 0, duration: 0.45, ease: "power2.inOut", overwrite: true });
+  }, [holstered]);
+
   fireRef.current = fire;
   useEffect(() => {
     const onKey = (e) => {
-      if (e.repeat || !FIRE_KEYS.includes(e.code)) return;
-      fire();
+      if (e.repeat || e.metaKey || e.ctrlKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName ?? "")) return;
+      if (e.code === HOLSTER_KEY) useGame.getState().toggleHolster();
+      else if (e.code === DROP_KEY) drop();
+      else if (FIRE_KEYS.includes(e.code)) fire();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -202,6 +341,23 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     }
     last.current.pos.copy(_p);
     last.current.ok = true;
+
+    // the rifle's pose: in hand (h 0) to slung (h 1), swinging round the
+    // outside of the ball rather than through it
+    if (pose.current) {
+      const h = sling.current.h;
+      _p.set(W.gunX, W.gunY, W.gunZ).lerp(BACK_POS, h);
+      const r = Math.hypot(_p.x, _p.z);
+      const minR = 0.62 + Math.sin(h * Math.PI) * 0.08;
+      if (r < minR && r > 1e-4) {
+        _p.x *= minR / r;
+        _p.z *= minR / r;
+      }
+      pose.current.position.copy(_p);
+      pose.current.quaternion.identity().slerp(BACK_QUAT, h);
+      strap.current.scale.setScalar(Math.max(0.001, h));
+      strap.current.visible = h > 0.02;
+    }
   });
 
   if (!gun) return null;
@@ -215,8 +371,13 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
             <primitive key={i} object={t} />
           ))}
         </group>
-        {/* the AK on the right side, barrel forward, clear of the ball */}
-        <group position={[W.gunX, W.gunY, W.gunZ]}>
+        {/* sling strap round the ball, shown while the rifle is on the back */}
+        <mesh ref={strap} quaternion={STRAP_QUAT} visible={false} castShadow>
+          <torusGeometry args={[0.515, 0.016, 8, 64]} />
+          <meshStandardMaterial color="#3d3a26" roughness={0.95} />
+        </mesh>
+        {/* the AK: on the right side, barrel forward, clear of the ball; or slung */}
+        <group ref={pose} position={[W.gunX, W.gunY, W.gunZ]}>
           <group ref={gunRef}>
             <group rotation={[0, Math.PI, 0]} scale={W.gunScale}>
               <primitive object={parts.ak} position={[0, 0, 0]} />
@@ -230,6 +391,43 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
           </group>
         </group>
       </group>
+    </group>
+  );
+}
+
+// --------------------------------------------------------------- dropped rifle
+// Lies on its side on the block where it was dropped. It can be picked up
+// once the ball has rolled off and comes back onto it.
+export function DroppedGun() {
+  const dropped = useGame((s) => s.droppedGun);
+  const gltf = useGLTF(URL);
+  const ak = useMemo(() => prepare(gltf.scene.getObjectByName("ak47")), [gltf]);
+  const armed = useRef(false);
+  const glint = useRef();
+  useEffect(() => {
+    armed.current = false;
+  }, [dropped]);
+  useFrame(({ clock }) => {
+    if (!dropped) return;
+    const [x, y, z] = dropped.position;
+    const d = Math.hypot(playerTracker.x - x, playerTracker.y - y, playerTracker.z - z);
+    if (!armed.current && d > 0.8) armed.current = true;
+    else if (armed.current && d < 0.45) useGame.getState().pickUpGun();
+    if (glint.current) glint.current.material.opacity = 0.25 + Math.sin(clock.elapsedTime * 3) * 0.15;
+  });
+  if (!dropped) return null;
+  return (
+    <group position={dropped.position} quaternion={dropped.quaternion}>
+      <group position={[0.05, -0.5 + 0.035 * W.gunScale, 0]} rotation={[0, 0.5, Math.PI / 2]}>
+        <group rotation={[0, Math.PI, 0]} scale={W.gunScale}>
+          <primitive object={ak} />
+        </group>
+      </group>
+      {/* a soft ring on the block so it reads as something to pick up */}
+      <mesh ref={glint} position={[0, -0.49, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.36, 0.46, 48]} />
+        <meshBasicMaterial color="#ffd27a" transparent opacity={0.3} depthWrite={false} toneMapped={false} />
+      </mesh>
     </group>
   );
 }

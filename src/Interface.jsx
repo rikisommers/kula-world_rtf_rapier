@@ -206,11 +206,14 @@ function Health() {
 function Ammo() {
   const gun = useGame((state) => state.gun);
   const ammo = useGame((state) => state.ammo);
+  const holstered = useGame((state) => state.holstered);
+  const dropped = useGame((state) => !!state.droppedGun);
   const [bump, setBump] = useState(0);
   useEffect(() => setBump((b) => b + 1), [ammo]);
-  if (!gun && ammo === 0) return null;
+  if (!gun && !dropped && ammo === 0) return null;
+  const label = gun ? (holstered ? "Rifle · slung (H)" : "Rifle") : dropped ? "Rifle dropped" : "Ammo";
   return (
-    <Panel label={gun ? "Rifle" : "Ammo"} className={`hud-ammo ${ammo === 0 ? "empty" : ""}`}>
+    <Panel label={label} className={`hud-ammo ${ammo === 0 ? "empty" : ""} ${holstered || dropped ? "slung" : ""}`}>
       <div key={bump} className="hud-value big hud-pop">
         {pad(ammo, 2)}
         <span className="hud-dim"> rds</span>

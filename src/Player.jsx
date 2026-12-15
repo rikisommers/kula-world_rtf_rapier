@@ -9,7 +9,7 @@ import { hazardBus } from "./hazards.js";
 import { useAudioControls } from "./Audio.jsx";
 import { useControls, button } from "leva";
 import Dust from "./Dust.jsx";
-import { WeaponGear, WeaponFX } from "./Weapon.jsx";
+import { WeaponGear, WeaponFX, DroppedGun, WCAM } from "./Weapon.jsx";
 import { H, healthPace, healthWobble, healthSway, effectOn } from "./health.js";
 import WarpTunnel from "./WarpTunnel.jsx";
 import DeathFX from "./DeathFX.jsx";
@@ -1268,7 +1268,12 @@ export default function Player({ positions }) {
     camFollow.current.addScaledVector(camFollowVel.current, dt);
     camQuat.current.slerp(_worldQuat, 1 - Math.exp(-CAM_TURN_RATE * dt));
 
-    const C = cam.current;
+    // With the rifle drawn (#29) the camera eases in close behind the ball
+    const g0 = useGame.getState();
+    WCAM.aim += ((g0.gun && !g0.holstered ? 1 : 0) - WCAM.aim) * (1 - Math.exp(-dt * 4));
+    const C0 = cam.current;
+    const C = WCAM.aim < 0.001 ? C0 : Object.fromEntries(["side", "height", "distance", "lookHeight", "lookAhead", "fov"].map((k) => [k, C0[k] + (WCAM[k] - C0[k]) * WCAM.aim]));
+    if (WCAM.aim >= 0.001) C.fov = Math.round(C.fov * 10) / 10; // fewer projection updates
     CAMERA_OFFSET.set(C.side, C.height, C.distance);
     _camTarget.copy(CAMERA_OFFSET).applyQuaternion(camQuat.current).add(camFollow.current);
     state.camera.position.copy(_camTarget);
@@ -1346,6 +1351,7 @@ export default function Player({ positions }) {
         <Transporter ref={transporter} />
       </group>
       <WeaponFX ref={weaponFx} />
+      <DroppedGun />
 
       <Dust ref={dust} />
       <DeathFX ref={fx} hasBlock={hasBlock} />
