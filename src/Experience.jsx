@@ -8,6 +8,8 @@ import { LEVELS } from "./levels/index.js";
 import { THEMES } from "./levels/themes.js";
 import { measureLevel } from "./levels/difficulty.js";
 import { generateLevel } from "./levels/generate.js";
+import LevelEditor from "./editor/LevelEditor.jsx";
+import useEditor from "./editor/editorStore.js";
 
 // Difficulty of each level (issue #21), shown in the picker: "Sand: Dune Steps · 3.4 medium"
 const rated = (l) => {
@@ -34,6 +36,12 @@ const LEVEL_OPTIONS = {
   "Generated (see generate level)": "generated",
 };
 
+const toggleEditor = () => {
+  const { editing, setEditing } = useEditor.getState();
+  setEditing(!editing);
+  if (editing) useGame.getState().loadLevel(useGame.getState().levelId); // back to a fresh play
+};
+
 export default function Experience() {
 
   const blocksCount = useGame((state) => state.blocksCount);
@@ -41,12 +49,24 @@ export default function Experience() {
   const levelId = useGame((state) => state.levelId);
   const setLevelId = useGame((state) => state.setLevelId);
   const levelVersion = useGame((state) => state.levelVersion);
+  const editing = useEditor((s) => s.editing);
   const loadLevel = useGame((state) => state.loadLevel);
   const [, setLevelControls] = useControls("level", () => ({
     level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
+    "edit level (`)": button(() => toggleEditor()),
     // TEMP until the end block finishes levels (#23)
     "finish level (test)": button(() => useGame.getState().finishLevel()),
   }));
+  // Level editor (issue #22): ` toggles it. Leaving it goes back to playing
+  // the level you were on (play-test from the editor loads "edited").
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code === "Backquote" && e.target.tagName !== "INPUT" && e.target.tagName !== "TEXTAREA") toggleEditor();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Generator: pick a theme and a difficulty (0 easy .. 10 very hard)
   const genValues = useRef();
   const [genControls, setGen] = useControls("generate level", () => ({
@@ -77,12 +97,12 @@ export default function Experience() {
         <group> 
 
           <Lights />
-          <Level
+          {editing ? <LevelEditor /> : <Level
             key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
             levelId={levelId}
             count={blocksCount}
             seed={blocksSeed}
-          />
+          />}
 
           </group>
 
