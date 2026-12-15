@@ -85,11 +85,13 @@ const layout = (theme, h, seed) => {
   const stone = solid(mats.extra) ?? accent; // columns, arches, obelisks
 
   // ---- the planes: how many, how big, which way they face, what they're built as
-  const nPlanes = 1 + Math.round(h * 3);
+  // two planes (one portal) at the easy end, three at most: hard levels get
+  // harder through gaps, traps and turns, not sheer size
+  const nPlanes = 2 + Math.round(h);
   const others = ["floor", "wallN", "ceiling", "wallE", "floor", "wallW", "wallS"];
   const planes = Array.from({ length: nPlanes }, (_, i) => {
     const facing = i === 0 ? "floor" : pickOf(others);
-    const size = () => int(3, 3 + Math.round(h * 2));
+    const size = () => int(2, 3 + Math.round(h));
     return { facing, ...FACINGS[facing], style: pickOf(STYLES), w: size(), d: size() };
   });
 
@@ -116,7 +118,7 @@ const layout = (theme, h, seed) => {
     }
     const ek = ([p, q]) => [nk(p), nk(q)].sort().join("|");
     const have = new Set(edges.map(ek));
-    const loops = Math.round(P.w * P.d * (0.2 - 0.17 * h));
+    const loops = Math.round(P.w * P.d * (0.4 - 0.2 * h));
     for (let t = 0; t < loops; t++) {
       const i = int(0, P.w - 1), k = int(0, P.d - 1);
       const e = r() < 0.5 ? [[i, k], [i + 1, k]] : [[i, k], [i, k + 1]];
@@ -149,6 +151,11 @@ const layout = (theme, h, seed) => {
       for (let k = 0; k < P.d; k++) {
         const L = P.lift(i, k);
         put(S * i, S * k, L, floor, `node ${i},${k}`);
+        // some nodes are 3x3 plazas: room to move, and two plazas side by
+        // side are only a walk jump apart
+        const start = pi === 0 && k === 0 && i === Math.floor(P.w / 2);
+        if (start || r() < 0.45 - 0.25 * h)
+          for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floor);
         // the column under the node: down to the lowest terrace, and further
         // under a colonnade or ziggurat
         const depth = P.style === "plaza" ? 0 : L + int(1, 2 + Math.round(h * 2));

@@ -304,9 +304,9 @@ export const WEIGHTS = {
   warp: 0.4, // portals taken on the route (one that turns you also counts as a face change)
 };
 // Difficulty is numbered 1..7. Tiers 1-4 are the old easy / medium / hard /
-// very hard bands (same cut-offs); 5-7 are for the bigger generated levels.
+// very hard bands (same cut-offs); 5-7 sit above them.
 // TIERS[i] is the score where tier i + 1 ends.
-export const TIERS = [2.5, 4.5, 7, 10, 13, 16.5, Infinity];
+export const TIERS = [2.5, 4.5, 7, 10, 12.5, 15, Infinity];
 export const MAX_TIER = TIERS.length;
 export const MAX_SCORE = 20;
 export const tierOf = (score) => TIERS.findIndex((max) => score < max) + 1;
