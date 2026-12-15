@@ -15,11 +15,14 @@ const sand = level({
     box([3, 3], [-1, 0], [-14, -14], "s"), // a little dune to roll over
     path([[-3, -2, -10], [-3, -2, -6], [-2, -1, -6]], "d"), // dirt track back (step up at the end)
     path([[-2, -1, -6], [-2, -1, -3]], "d"),
+    // a breakable wall across the plaza's north edge: shoot through it (#29)
+    cube(-1, 0, -2, "y"), cube(0, 0, -2, "j"), cube(1, 0, -2, "a"),
   ],
   remove: [[0, -1, -6]], // jump this
   coins: [[0, -1, -3], [0, -1, -4], [0, -1, -8], [0, -2, -12], [2, -2, -13], [-3, -2, -8], [-2, -1, -4]],
   keys: [[-3, -2, -14]],
   end: [3, -2, -10],
+  drops: [[2, -1, -1, "gun"], [-3, -2, -12, "ammo"]],
 });
 
 // Tarmac: a ring road with dirt corners and a cross road through the middle
@@ -39,6 +42,7 @@ const tarmac = level({
   coins: [[0, -1, -2], [0, -1, -5], [3, -1, -8], [6, -1, -9], [7, -1, -3], [5, -1, 0], [2, -1, -4], [6, -1, -4]],
   keys: [[8, -1, -4]],
   end: [4, -1, 1],
+  drops: [[0, -1, -6, "gun"], [7, -1, -6, "ammo"]],
 });
 
 // Long grass: a grass meadow with long-grass patches hiding coins, joined by a

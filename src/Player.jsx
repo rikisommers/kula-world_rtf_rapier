@@ -9,6 +9,7 @@ import { hazardBus } from "./hazards.js";
 import { useAudioControls } from "./Audio.jsx";
 import { useControls, button } from "leva";
 import Dust from "./Dust.jsx";
+import { WeaponGear, WeaponFX } from "./Weapon.jsx";
 import WarpTunnel from "./WarpTunnel.jsx";
 import DeathFX from "./DeathFX.jsx";
 import Explosion from "./Explosion.jsx";
@@ -429,6 +430,8 @@ export default function Player({ positions }) {
   }, [positions]);
 
   const hasBlock = (v) => blocks.current.has(gridKey(v));
+  const materialAt = (v) => materials.current.get(gridKey(v));
+  const weaponFx = useRef();
   const blockType = (v) => blocks.current.get(gridKey(v));
   const slipperyAt = (v) => SLIPPERY[materials.current.get(gridKey(v))]; // settings or undefined
   const dustAt = (v) => {
@@ -1199,7 +1202,10 @@ export default function Player({ positions }) {
             )}
           </group>
         </group>
+        {/* headband + rifle ride with the ball but don't roll with it (issue #29) */}
+        <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
       </group>
+      <WeaponFX ref={weaponFx} />
 
       <Dust ref={dust} />
       <DeathFX ref={fx} hasBlock={hasBlock} />
