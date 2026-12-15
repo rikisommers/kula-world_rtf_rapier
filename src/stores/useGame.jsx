@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
-import { LEVELS } from '../levels/index.js'
+import { LEVELS, RAMP } from '../levels/index.js'
 
 export const movementStateDict = {
   IDLE: "idle",
@@ -20,7 +20,7 @@ export const playerTracker = { x: 0, y: 0, z: 0, fx: 0, fz: -1 };
 export const BALLS = ["basketball", "tennis", "sky", "flower"];
 
 export const ROUND_SECONDS = 120; // time limit per level
-export const LEVEL_ORDER = Object.keys(LEVELS); // "next level" order
+export const LEVEL_ORDER = RAMP; // "next level" order: easiest to hardest (issue #21)
 const TIME_BONUS = 10; // points per second left
 
 const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0 };

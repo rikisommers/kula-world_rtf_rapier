@@ -925,7 +925,19 @@ export default function Player({ positions }) {
     const g = group.current;
     const k = squash.current;
     const from = g.position.clone();
-    const to = target.clone().add(up); // keep the same up: arrive on its top face
+    // warpUp (issue #21): come out on that face of the target block, turned
+    // the shortest way to match; otherwise keep the same up (difficulty.js
+    // turnFwd mirrors this)
+    const warpUp = custom && options.current.get(gridKey(under))?.warpUp;
+    const outUp = warpUp ? new THREE.Vector3(...warpUp) : up.clone();
+    const turn = new THREE.Quaternion();
+    if (outUp.dot(up) < -0.5) turn.setFromAxisAngle(axesOf(g.quaternion).right, Math.PI);
+    else turn.setFromUnitVectors(up, outUp);
+    const turnOut = () => {
+      g.quaternion.premultiply(turn);
+      snapToGrid(g);
+    };
+    const to = target.clone().add(outUp);
 
     if (warpAnim.current !== "tube ride") {
       // Stretch: pulled long and thin down into the hole, then out of the
@@ -949,12 +961,14 @@ export default function Player({ positions }) {
         // sink the ball inside its group, so the camera stays at the surface
         g.position.copy(base);
         k.position.y = -depth * Math.pow(t, 2.2);
-        fx.uCenter.value.copy(base).addScaledVector(up, k.position.y);
+        fx.uCenter.value.copy(base).addScaledVector(fx.uUp.value, k.position.y);
       };
       tl.to(w, { t: 1, duration: 0.7, ease: "none", onUpdate: () => shape(from) });
       tl.call(() => {
         g.position.copy(to); // instant (camera snaps); the ball is still sunk in its group
-        fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
+        turnOut();
+        fx.uUp.value.copy(outUp);
+        fx.uSurface.value.copy(target).addScaledVector(outUp, 0.5);
         warpedTo.current = gridKey(target);
       });
       tl.to(w, { t: 0, duration: 0.55, ease: "power2.out", onUpdate: () => shape(to) });
@@ -977,7 +991,7 @@ export default function Player({ positions }) {
       from,
       under.clone(),
       under.clone().addScaledVector(up, -dip),
-      target.clone().addScaledVector(up, -dip),
+      target.clone().addScaledVector(outUp, -dip),
       target.clone(),
       to,
     ], false, "centripetal");
@@ -1021,13 +1035,15 @@ export default function Player({ positions }) {
     });
     tl.call(() => {
       w.warp = 1;
-      fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
+      fx.uUp.value.copy(outUp);
+      fx.uSurface.value.copy(target).addScaledVector(outUp, 0.5);
       warpedTo.current = gridKey(target);
     });
     // out of the exit block: the same in reverse
     tl.to(w, { u: 1, warp: 0, glow: 0, duration: 0.5, ease: "power2.out", onUpdate: place });
     tl.call(() => {
       g.position.copy(to);
+      turnOut();
       tunnel.current.hide();
       k.rotation.y = 0;
       fx.uWarp.value = 0;

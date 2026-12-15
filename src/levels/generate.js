@@ -1,12 +1,19 @@
 // Level generator (issue #21).
 //
-// generateLevel({ theme, target, seed }) lays out a course from theme pieces
-// (platforms, paths, gaps, stepping stones, slides, steps, towers, hazards),
-// measures it with measureLevel(), and keeps adjusting how hard the pieces are
-// until the score lands within `tolerance` of the target (0..10).
-// Same theme + target + seed = same level.
-import { box, path, cube, level } from "./build.js";
-import { measureLevel } from "./difficulty.js";
+// generateLevel({ theme, tier, seed }) builds a maze in three dimensions:
+// several flat mazes ("planes") hung in space facing different ways (a
+// floor, a wall, a ceiling), joined by portals that drop the ball onto another
+// plane's face, so "down" changes as you go through. Every block is one thick,
+// so the ball can roll over any edge and carry on underneath: the underside of
+// a floor maze is the same maze again, upside down. Keys sit in dead ends, the
+// end in the farthest corner. It measures each try with measureLevel() and
+// adjusts how hard (h) until the score lands in the asked tier (1..7):
+// harder = more and bigger planes, fewer loops, more gaps, traps and slides.
+// The planes are built as architecture: stepped ziggurats on hanging columns,
+// colonnades with gateway arches, plazas with obelisks.
+// Same theme + tier + seed = same level. `target` (a score) still works.
+import { cube, level } from "./build.js";
+import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_LIMIT } from "./difficulty.js";
 
 // What each theme can build with. floor/accent/extra come from THEMES;
 // slippery = the slide block, hazard = the trap block (issue #20).
@@ -30,166 +37,252 @@ const rng = (seed) => {
   };
 };
 
-// Headings on the ground plane, turning left = +1
-const DIRS = [
-  [0, -1], // -z (the ball starts facing this way)
-  [-1, 0],
-  [0, 1],
-  [1, 0],
-];
+// Two planes came out too close, or there weren't enough dead ends for the
+// portals: this layout is thrown away.
+class Overlap extends Error {}
 
-// Build one course. h (0..1) is how hard the pieces are: it picks which
-// pieces come up, how narrow paths are, how wide the gaps.
+// The ways a plane can face. n: the face the ball lands on (its "up" there),
+// a, b: the plane's two in-plane axes.
+const FACINGS = {
+  floor: { n: [0, 1, 0], a: [1, 0, 0], b: [0, 0, -1] },
+  ceiling: { n: [0, -1, 0], a: [1, 0, 0], b: [0, 0, -1] },
+  wallN: { n: [0, 0, 1], a: [1, 0, 0], b: [0, 1, 0] },
+  wallS: { n: [0, 0, -1], a: [1, 0, 0], b: [0, 1, 0] },
+  wallE: { n: [1, 0, 0], a: [0, 0, -1], b: [0, 1, 0] },
+  wallW: { n: [-1, 0, 0], a: [0, 0, -1], b: [0, 1, 0] },
+};
+// Architecture each plane can take:
+//   ziggurat: terraces stepping up ring by ring to the middle, each node on a
+//             column hanging down to the lowest terrace
+//   colonnade: flat, every node on a column, gateway arches over passages
+//   plaza:    flat, with obelisks standing off its corners
+// A ceiling ziggurat hangs like an upside-down vault, a wall one is a stepped
+// facade.
+const STYLES = ["ziggurat", "colonnade", "plaza"];
+const vadd = (p, q) => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
+const vmul = (p, k) => [p[0] * k, p[1] * k, p[2] * k];
+// Nodes are 4 apart: a missing passage leaves 3 tiles of air, one more than a
+// run jump clears, and every block can be climbed, so walls have to be air.
+const S = 4;
+
+// Build one maze level. h (0..1) is how hard and how big.
 const layout = (theme, h, seed) => {
   const r = rng(seed);
   const pickOf = (list) => list[Math.floor(r() * list.length)];
+  const int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+  const shuffle = (list) => {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
   const mats = theme.blocks ?? {};
   const floor = mats.floor ?? "c";
   const kit = kitOf(theme);
-  // stones, walls and spurs need grip: slippery accents (moss mud, ice) are
-  // kept for slides
   const solid = (m) => (m && m !== "u" && m !== "k" ? m : null);
   const accent = solid(mats.accent) ?? solid(mats.extra) ?? floor;
+  const stone = solid(mats.extra) ?? accent; // columns, arches, obelisks
 
-  const blocks = [box([-1, 1], [-1, -1], [1, -1], floor)]; // start pad
-  const remove = [];
-  const coins = [];
-  const keys = [];
-  const hazards = [];
-  let at = [0, -1, -2]; // next free cell along the course
-  let dir = 0;
-  let width = 1;
-  const fwd = (p, n = 1) => [p[0] + DIRS[dir][0] * n, p[1], p[2] + DIRS[dir][1] * n];
-  const side = (p, n) => [p[0] + DIRS[(dir + 1) % 4][0] * n, p[1], p[2] + DIRS[(dir + 1) % 4][1] * n];
-  const lane = (p, mat) => {
-    // a cross-section `width` wide centred on p
-    const half = (width - 1) / 2;
-    for (let s = -half; s <= half; s++) blocks.push(cube(...side(p, s), mat));
-  };
+  // ---- the planes: how many, how big, which way they face, what they're built as
+  const nPlanes = 1 + Math.round(h * 3);
+  const others = ["floor", "wallN", "ceiling", "wallE", "floor", "wallW", "wallS"];
+  const planes = Array.from({ length: nPlanes }, (_, i) => {
+    const facing = i === 0 ? "floor" : pickOf(others);
+    const size = () => int(3, 3 + Math.round(h * 2));
+    return { facing, ...FACINGS[facing], style: pickOf(STYLES), w: size(), d: size() };
+  });
 
-  const pieces = {
-    path: () => {
-      width = r() < h ? 1 : 3;
-      const n = 3 + Math.floor(r() * 3);
-      for (let i = 0; i < n; i++) {
-        lane(at, r() < 0.2 ? accent : floor);
-        if (r() < 0.35) coins.push(at);
-        at = fwd(at);
+  // Each plane is a maze on a grid of nodes S apart. A random spanning tree
+  // (every node reachable, one way between them), then a few extra passages
+  // for loops: fewer when hard.
+  const nk = (n) => `${n[0]},${n[1]}`;
+  planes.forEach((P) => {
+    const seen = new Set(["0,0"]);
+    const edges = [];
+    const stack = [[0, 0]];
+    while (stack.length) {
+      const [i, k] = stack.at(-1);
+      const next = shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]])
+        .map(([di, dk]) => [i + di, k + dk])
+        .find(([x, z]) => x >= 0 && z >= 0 && x < P.w && z < P.d && !seen.has(nk([x, z])));
+      if (!next) {
+        stack.pop();
+        continue;
       }
-    },
-    gap: () => {
-      // a run jump (2 empty tiles) when hard, a walk jump (1) otherwise
-      const g = r() < h * 0.8 ? 2 : 1;
-      lane(at, floor);
-      at = fwd(at, 1 + g);
-      lane(at, floor);
-      coins.push(at);
-      at = fwd(at);
-    },
-    stones: () => {
-      width = 1;
-      const n = 2 + Math.floor(r() * (2 + h * 3));
-      for (let i = 0; i < n; i++) {
-        blocks.push(cube(...at, accent));
-        if (r() < 0.5) coins.push(at);
-        at = fwd(at, 2);
-      }
-    },
-    step: () => {
-      lane(at, floor);
-      at = fwd(at);
-      at = [at[0], at[1] + (r() < 0.5 ? 1 : -1), at[2]];
-      lane(at, floor);
-      at = fwd(at);
-    },
-    tower: () => {
-      // a wall to roll up and over
-      const tall = 1 + Math.floor(r() * (1 + h * 2));
-      lane(at, floor);
-      at = fwd(at);
-      for (let y = 0; y <= tall; y++) lane([at[0], at[1] + y, at[2]], accent);
-      at = fwd(at);
-      lane(at, floor);
-      at = fwd(at);
-    },
-    slide: () => {
-      if (!kit.slippery) return pieces.path();
-      width = 1;
-      const n = 3 + Math.floor(r() * (2 + h * 4));
-      for (let i = 0; i < n; i++) {
-        blocks.push(cube(...at, kit.slippery));
-        at = fwd(at);
-      }
-      blocks.push(cube(...at, floor)); // solid ground to stop on
-      coins.push(at);
-      at = fwd(at);
-    },
-    hazard: () => {
-      if (!kit.hazard) return pieces.gap();
-      width = r() < h ? 1 : 3;
-      lane(at, floor);
-      at = fwd(at);
-      lane(at, floor);
-      hazards.push(at); // in the middle of the lane: go round it, or jump it
-      at = fwd(at);
-      lane(at, floor);
-      at = fwd(at);
-    },
-    platform: () => {
-      // 3x3 or 5x5, and maybe turn; sometimes a key on a spur off the side
-      const half = r() < 0.5 ? 1 : 2;
-      const c = fwd(at, half);
-      blocks.push(box([c[0] - half, c[0] + half], [c[1], c[1]], [c[2] - half, c[2] + half], floor));
-      coins.push(side(c, half));
-      if (r() < 0.6) dir = (dir + (r() < 0.5 ? 1 : 3)) % 4;
-      at = fwd(c, half + 1);
-    },
-  };
-
-  // How often each piece comes up at hardness h
-  const weights = {
-    path: 3 - 2 * h,
-    platform: 2 - h,
-    gap: 0.5 + 2 * h,
-    stones: 2 * h,
-    step: 1,
-    tower: 0.3 + h,
-    slide: kit.slippery ? 0.5 + 1.5 * h : 0,
-    hazard: kit.hazard ? 2.5 * h : 0,
-  };
-  const total = Object.values(weights).reduce((a, b) => a + b, 0);
-  const choose = () => {
-    let x = r() * total;
-    for (const [k, w] of Object.entries(weights)) if ((x -= w) < 0) return k;
-    return "path";
-  };
-
-  const count = 4 + Math.round(h * 6);
-  const keyAt = new Set([Math.floor(count / 2), ...(h > 0.5 ? [count - 2] : [])]);
-  for (let i = 0; i < count; i++) {
-    pieces[choose()]();
-    if (keyAt.has(i)) {
-      // a key on a spur off to one side
-      const s = pickOf([-1, 1]);
-      const spur = side(at, s * (width === 3 ? 2 : 1));
-      blocks.push(cube(...at, floor));
-      const keyCell = side(spur, s * Math.round(h * 2));
-      blocks.push(path([at, side(at, s * (Math.round(h * 2) + (width === 3 ? 2 : 1)))], accent));
-      keys.push(keyCell);
-      at = fwd(at);
+      seen.add(nk(next));
+      edges.push([[i, k], next]);
+      stack.push(next);
     }
+    const ek = ([p, q]) => [nk(p), nk(q)].sort().join("|");
+    const have = new Set(edges.map(ek));
+    const loops = Math.round(P.w * P.d * (0.2 - 0.17 * h));
+    for (let t = 0; t < loops; t++) {
+      const i = int(0, P.w - 1), k = int(0, P.d - 1);
+      const e = r() < 0.5 ? [[i, k], [i + 1, k]] : [[i, k], [i, k + 1]];
+      if (e[1][0] < P.w && e[1][1] < P.d && !have.has(ek(e))) have.add(ek(e)) && edges.push(e);
+    }
+    P.edges = edges;
+    P.degree = new Map();
+    edges.forEach((e) => e.forEach((n) => P.degree.set(nk(n), (P.degree.get(nk(n)) ?? 0) + 1)));
+    P.dist = new Map([["0,0", 0]]); // passages from node 0,0
+    const q = [[0, 0]];
+    for (let qi = 0; qi < q.length; qi++)
+      edges.forEach(([a, b]) => {
+        const o = nk(a) === nk(q[qi]) ? b : nk(b) === nk(q[qi]) ? a : null;
+        if (o && !P.dist.has(nk(o))) P.dist.set(nk(o), P.dist.get(nk(q[qi])) + 1) && q.push(o);
+      });
+    // how high each node stands off the plane (along n)
+    const ring = (i, k) => Math.min(i, k, P.w - 1 - i, P.d - 1 - k);
+    P.lift = (i, k) => (P.style === "ziggurat" ? ring(i, k) : 0);
+  });
+
+  // ---- each plane's blocks in its own coordinates: [u, v, t, material]
+  // (u along a, v along b, t along n)
+  const coinsAt = [];
+  const hazardsAt = [];
+  planes.forEach((P, pi) => {
+    const cells = new Map();
+    const put = (u, v, t, mat, tag) => cells.set(`${u},${v},${t}`, { u, v, t, mat, tag });
+    const span = [S * (P.w - 1), S * (P.d - 1)];
+    for (let i = 0; i < P.w; i++)
+      for (let k = 0; k < P.d; k++) {
+        const L = P.lift(i, k);
+        put(S * i, S * k, L, floor, `node ${i},${k}`);
+        // the column under the node: down to the lowest terrace, and further
+        // under a colonnade or ziggurat
+        const depth = P.style === "plaza" ? 0 : L + int(1, 2 + Math.round(h * 2));
+        for (let t = L - 1; t >= L - depth; t--) put(S * i, S * k, t, stone);
+      }
+    P.edges.forEach(([p, q]) => {
+      const L = Math.min(P.lift(...p), P.lift(...q));
+      const du = Math.sign(q[0] - p[0]), dv = Math.sign(q[1] - p[1]);
+      const len = S - 1;
+      // a gap (jump it, or go round underneath), a trap, a slide, or plain
+      const roll = r();
+      const gap = roll < 0.3 * h ? (r() < h ? 2 : 1) : 0;
+      const kind = gap ? "gap" : P.facing === "floor" && kit.hazard && roll < 0.55 * h ? "trap" : kit.slippery && roll < 0.75 * h ? "slide" : "path";
+      const from = gap === 2 ? 1 : int(1, len - gap + 1);
+      for (let s = 1; s <= len; s++) {
+        if (kind === "gap" && s >= from && s < from + gap) continue;
+        const u = S * p[0] + du * s, v = S * p[1] + dv * s;
+        const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floor;
+        put(u, v, L, mat);
+        if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L]);
+        else if (P.facing === "floor" && kind === "path" && s === 2 && r() < 0.4) coinsAt.push([pi, u, v, L]);
+      }
+      // a gateway arch over the middle of the passage
+      if (P.style === "colonnade" && kind === "path" && r() < 0.6) {
+        const u = S * p[0] + du * 2, v = S * p[1] + dv * 2;
+        for (let t = L + 1; t <= L + 3; t++) [-1, 1].forEach((sd) => put(u + dv * sd, v + du * sd, t, stone));
+        [-1, 0, 1].forEach((sd) => put(u + dv * sd, v + du * sd, L + 4, stone));
+      }
+    });
+    // obelisks standing off the corners, well clear of the maze
+    if (P.style === "plaza" || r() < 0.3) {
+      const tall = int(5, 7 + Math.round(h * 4));
+      [[-S, -S], [span[0] + S, -S], [-S, span[1] + S], [span[0] + S, span[1] + S]].forEach(([u, v]) => {
+        if (pi === 0 && v < 0) return; // keep the view from the start open
+        for (let t = -1; t < tall; t++) put(u, v, t, stone);
+        put(u, v, tall, accent); // the cap
+      });
+    }
+    P.cells = [...cells.values()];
+  });
+
+  // ---- hang the planes in space, apart from each other
+  const world = (P, u, v, t) => vadd(P.origin, vadd(vadd(vmul(P.a, u), vmul(P.b, v)), vmul(P.n, t)));
+  const bbox = (P) => {
+    const box = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
+    P.cells.forEach(({ u, v, t }) => world(P, u, v, t).forEach((x, ax) => {
+      box[ax][0] = Math.min(box[ax][0], x);
+      box[ax][1] = Math.max(box[ax][1], x);
+    }));
+    return box;
+  };
+  const GAP = 5; // more than a run jump: planes only join through portals (or falls)
+  const clear = (A, B) => [0, 1, 2].some((ax) => A[ax][1] + GAP < B[ax][0] || B[ax][1] + GAP < A[ax][0]);
+  // plane 0: a floor whose node (mid, 0) is the start block (0, -1, 0)
+  const P0 = planes[0];
+  const mid = Math.floor(P0.w / 2);
+  P0.origin = [-S * mid, -1 - P0.lift(mid, 0), 0];
+  P0.box = bbox(P0);
+  for (let i = 1; i < nPlanes; i++) {
+    const P = planes[i];
+    let placed = false;
+    for (let t = 0; t < 60 && !placed; t++) {
+      // off to one side of a plane already hung: beside, above, below, beyond
+      const Q = planes[int(0, i - 1)];
+      const c = Q.box.map(([lo, hi]) => Math.round((lo + hi) / 2));
+      const reach = S * Math.max(P.w, P.d) + GAP + 4;
+      const off = pickOf([[1, 0, 0], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0], [1, 1, -1], [-1, -1, -1], [1, -1, -1]]);
+      P.origin = vadd(c, vadd(vmul(off, reach), [int(-4, 4), int(-4, 4), int(-4, 4)]));
+      P.box = bbox(P);
+      placed = planes.slice(0, i).every((Q2) => clear(P.box, Q2.box));
+    }
+    if (!placed) throw new Overlap();
   }
-  blocks.push(cube(...at, floor));
+
+  // ---- portals: a chain through the planes, plus extra links when hard.
+  // Each sits on a dead end; it sends you to the other plane's portal, landing
+  // on that plane's face ("warpUp"), and that one sends you back.
+  const nodeAt = (P, [i, k]) => world(P, S * i, S * k, P.lift(i, k));
+  const deadEnds = planes.map((P) => shuffle([...P.degree.entries()].filter(([n, d]) => d === 1 && n !== "0,0").map(([n]) => n.split(",").map(Number))));
+  // nodes already holding a portal, key or the end
+  const used = planes.map(() => new Set(["0,0"]));
+  const take = (pi) => {
+    const n = deadEnds[pi].pop() ?? null;
+    if (n) used[pi].add(nk(n));
+    return n;
+  };
+  const links = [];
+  for (let i = 1; i < nPlanes; i++) links.push([int(0, i - 1), i]);
+  for (let t = 0; t < Math.round(h * 2) && nPlanes > 2; t++) links.push([int(0, nPlanes - 1), int(0, nPlanes - 1)]);
+  const portals = [];
+  links.forEach(([p, q]) => {
+    if (p === q) return;
+    const a = take(p), b = take(q);
+    if (!a || !b) throw new Overlap(); // not enough dead ends: try again
+    const A = nodeAt(planes[p], a), B = nodeAt(planes[q], b);
+    portals.push([A, B, planes[q].n], [B, A, planes[p].n]);
+  });
+
+  // ---- keys and the end: dead ends far from each plane's first node.
+  // Keys are picked up from the top, so they go on floor planes.
+  const far = (pi) => {
+    const P = planes[pi];
+    deadEnds[pi] = deadEnds[pi].filter((n) => !used[pi].has(nk(n)));
+    if (!deadEnds[pi].length) {
+      // out of dead ends: any free node, farthest last
+      deadEnds[pi] = [...P.dist.keys()].filter((k) => !used[pi].has(k)).map((k) => k.split(",").map(Number));
+      if (pi === 0) deadEnds[pi] = deadEnds[pi].filter(([i, k]) => !(i === Math.floor(P.w / 2) && k === 0)); // not the start
+    }
+    deadEnds[pi].sort((m, n) => P.dist.get(nk(m)) - P.dist.get(nk(n)));
+    return take(pi);
+  };
+  const keys = [];
+  const floors = planes.map((_, i) => i).filter((i) => planes[i].facing === "floor");
+  for (let t = 0; t < 1 + Math.round(h * 3); t++) {
+    const pi = floors[(t + 1) % floors.length];
+    const n = far(pi);
+    if (n) keys.push(nodeAt(planes[pi], n));
+  }
+  const last = nPlanes - 1;
+  const PL = planes[last];
+  const end = nodeAt(PL, far(last) ?? [PL.w - 1, PL.d - 1]);
+
+  const blocks = planes.flatMap((P) => P.cells.map(({ u, v, t, mat }) => cube(...world(P, u, v, t), mat)));
+  portals.forEach(([A, B, up]) => blocks.push(cube(...A, "v", false, { warpTo: B, warpUp: up })));
+  hazardsAt.forEach(([pi, u, v, t]) => blocks.push(cube(...world(planes[pi], u, v, t), kit.hazard)));
   return {
-    blocks: [...blocks, ...hazards.map((p) => cube(...p, kit.hazard))],
-    remove,
-    coins: coins.filter((c) => !hazards.some((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2])),
+    blocks,
+    coins: coinsAt.map(([pi, u, v, t]) => world(planes[pi], u, v, t)),
     keys,
-    end: at,
+    end,
   };
 };
 
-// The level, or null if it can't be built (overlapping pieces, unsolvable)
+// The level, or null if it can't be built (planes overlap, buried keys)
 const build = (theme, h, seed) => {
   try {
     const L = layout(theme, h, seed);
@@ -198,22 +291,33 @@ const build = (theme, h, seed) => {
     const filled = new Set(blocks.map((b) => `${b[0]},${b[1]},${b[2]}`));
     if (L.keys.some(([x, y, z]) => filled.has(`${x},${y + 1},${z}`))) return null;
     return blocks;
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof Overlap) return null;
+    throw e;
   }
 };
 
-export function generateLevel({ theme, target = 4, seed = 1, tolerance = 0.5, tries = 40 }) {
-  let h = Math.min(1, Math.max(0, target / 10));
+// generateLevel({ theme, tier: 1..7, seed }), or { target: score } instead of
+// a tier. Returns the closest level it found: { blocks, measure, hardness,
+// tries }, or null if nothing it built was solvable.
+export function generateLevel({ theme, tier, target, seed = 1, tolerance = 0.5, tries = 80 }) {
+  if (tier) target = tierTarget(tier);
+  const hit = (score) => (tier ? tierOf(score) === tier && Math.abs(score - target) <= tolerance * 4 : Math.abs(score - target) <= tolerance);
+  let h = Math.min(1, Math.max(0, (target - 1) / (MAX_SCORE - 4)));
   let best = null;
   for (let i = 0; i < tries; i++) {
     const blocks = build(theme, h, seed * 1000 + i);
     const m = blocks && measureLevel(blocks);
+    // a course people can't get round inside the time limit is too long
+    if (m?.solvable && m.par * HUMAN_PACE > DEFAULT_TIME_LIMIT * 0.85) {
+      h = Math.max(0, h - 0.05);
+      continue;
+    }
     if (m?.solvable) {
       const err = m.score - target;
       if (!best || Math.abs(err) < Math.abs(best.measure.score - target)) best = { blocks, measure: m, hardness: h, tries: i + 1 };
-      if (Math.abs(err) <= tolerance) break;
-      h = Math.min(1, Math.max(0, h - err * 0.05)); // too hard: ease off; too easy: harder
+      if (hit(m.score)) break;
+      h = Math.min(1, Math.max(0, h - err * 0.03)); // too hard: ease off; too easy: harder
     }
   }
   return best;

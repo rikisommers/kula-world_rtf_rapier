@@ -1,9 +1,11 @@
 // Themed levels (issue #18). One starter level per theme, written with the
 // helpers in build.js. The ball starts on the block at (0, -1, 0) facing -z.
-// They're first drafts to play and tune: layouts are simple on purpose until
-// the in-game editor and difficulty measure exist (follow-up issues).
+// They're first drafts to play and tune. The bigger, harder levels are
+// generated (generate.js) and baked into hard.js.
 import { THEMES } from "./themes.js";
 import { box, path, cube, level, cellNoise } from "./build.js";
+import { measureLevel } from "./difficulty.js";
+import HARD from "./hard.js";
 
 // Sand: a plaza, a path north with a gap to jump, down a step to a dune
 // platform; a dirt track loops back round the side.
@@ -140,7 +142,7 @@ const traps = level({
   end: [0, -1, -22],
 });
 
-export const LEVELS = {
+const HANDMADE = {
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps },
   sand: { name: "Sand: Dune Steps", theme: THEMES.sand, blocks: sand },
   tarmac: { name: "Tarmac: Ring Road", theme: THEMES.tarmac, blocks: tarmac },
@@ -149,3 +151,18 @@ export const LEVELS = {
   garden: { name: "Overgrown: Garden", theme: THEMES.garden, blocks: garden },
   ice: { name: "Ice: Frozen Lake", theme: THEMES.ice, blocks: ice },
 };
+
+// The hard levels (issue #21): generated 3D mazes at difficulty 5, 6 and 7,
+// baked into hard.js by scripts/bake.mjs with their difficulty (measuring big
+// mazes takes a while, so it isn't done on load).
+const GENERATED = Object.fromEntries(HARD.map((l) => [l.id, { name: l.name, theme: THEMES[l.theme], blocks: l.blocks, difficulty: l.difficulty }]));
+
+// Every hand-made level is measured once on load (difficulty.js); the list runs
+// easiest to hardest: that's the picker order and the "next level" order, so
+// a run ramps up from difficulty 1 to 7.
+const all = Object.entries({ ...HANDMADE, ...GENERATED }).map(([id, l]) => [id, { ...l, difficulty: l.difficulty ?? measureLevel(l.blocks) }]);
+const score = ([, l]) => (l.difficulty.solvable ? l.difficulty.score : Infinity);
+all.sort((a, b) => score(a) - score(b));
+
+export const LEVELS = Object.fromEntries(all);
+export const RAMP = all.map(([id]) => id);
