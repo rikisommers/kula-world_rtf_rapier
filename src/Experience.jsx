@@ -3,7 +3,7 @@ import { Physics } from "@react-three/rapier";
 import Lights from "./Lights.jsx";
 import Level from "./Level.jsx";
 import useGame from "./stores/useGame.jsx";
-import { useControls } from "leva";
+import { useControls, button } from "leva";
 import { LEVELS } from "./levels/index.js";
 
 // Level picker: the original test level plus the themed levels
@@ -18,9 +18,13 @@ export default function Experience() {
   const blocksSeed = useGame((state) => state.blocksSeed);
   const levelId = useGame((state) => state.levelId);
   const setLevelId = useGame((state) => state.setLevelId);
-  useControls("level", {
+  const [, setLevelControls] = useControls("level", () => ({
     level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
-  });
+    // TEMP until the end block finishes levels (#23)
+    "finish level (test)": button(() => useGame.getState().finishLevel()),
+  }));
+  // keep the picker in step when "next level" changes the level
+  useEffect(() => { setLevelControls({ level: levelId }); }, [levelId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>

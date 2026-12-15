@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
+import { LEVELS } from '../levels/index.js'
 
 export const movementStateDict = {
   IDLE: "idle",
@@ -17,6 +18,12 @@ export const movementStateDict = {
 export const playerTracker = { x: 0, y: 0, z: 0, fx: 0, fz: -1 };
 
 export const BALLS = ["basketball", "tennis", "sky", "flower"];
+
+export const ROUND_SECONDS = 120; // time limit per level
+export const LEVEL_ORDER = Object.keys(LEVELS); // "next level" order
+const TIME_BONUS = 10; // points per second left
+
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null };
 
 export default create(subscribeWithSelector((set) =>
 {
@@ -37,11 +44,51 @@ export default create(subscribeWithSelector((set) =>
         points: 0,
         secretsFound: 0,
         keysFound: 0,
+        coinsFound: 0,
+        review: null, // stats shown on the level review screen (issue #19)
         prizes: [false, false, false, false, false], // level prize slots
         levelBlocks: [],
         levelId: "test", // see src/levels (issue #18); "test" = the original level
 
-        setLevelId: (levelId) => set({ levelId, points: 0, keysFound: 0, secretsFound: 0 }),
+        setLevelId: (levelId) => set({ levelId, phase: "ready", ...fresh }),
+
+        // The level is done (the end block will call this, #23): stop the
+        // clock, add the time bonus and show the review screen
+        finishLevel: () =>
+          set((state) => {
+            if (state.phase !== "playing" && state.phase !== "ready") return {};
+            const used = state.phase === "playing" ? Math.min(ROUND_SECONDS, Math.round((Date.now() - state.startTime) / 1000)) : 0;
+            const left = ROUND_SECONDS - used;
+            const blocks = state.levelBlocks;
+            const coinsTotal = blocks.filter((b) => b[3] === "cube" && b[5] === true).length;
+            const keysTotal = blocks.filter((b) => b[3] === "key").length;
+            const secretsTotal = blocks.filter((b) => b[3] === "key" || b[3] === "secret").length;
+            const bonus = left * TIME_BONUS;
+            const stars = 1 + (state.coinsFound >= coinsTotal ? 1 : 0) + (state.keysFound >= keysTotal && left >= 30 ? 1 : 0);
+            return {
+              phase: "review",
+              endTime: Date.now(),
+              points: state.points + bonus,
+              review: {
+                levelId: state.levelId,
+                used,
+                left,
+                bonus,
+                coins: [state.coinsFound, coinsTotal],
+                keys: [state.keysFound, keysTotal],
+                secrets: [state.secretsFound, secretsTotal],
+                points: state.points + bonus,
+                stars,
+              },
+            };
+          }),
+        // From the review screen: the next level in order (wraps round), or again
+        nextLevel: () =>
+          set((state) => {
+            const i = LEVEL_ORDER.indexOf(state.levelId);
+            return { levelId: LEVEL_ORDER[(i + 1) % LEVEL_ORDER.length], phase: "ready", blocksSeed: Math.random(), ...fresh };
+          }),
+        retryLevel: () => set({ phase: "ready", blocksSeed: Math.random(), ...fresh }),
 
         setBall: (ball) => set({ ball }),
         cycleBall: (step) =>
@@ -56,6 +103,7 @@ export default create(subscribeWithSelector((set) =>
         collect: (kind, points) =>
           set((state) => ({
             points: state.points + points,
+            ...(kind === "coin" && { coinsFound: state.coinsFound + 1 }),
             ...(kind === "key" && {
               keysFound: state.keysFound + 1,
               secretsFound: state.secretsFound + 1,
@@ -104,7 +152,7 @@ export default create(subscribeWithSelector((set) =>
             {
                 console.log('ready')
                 if(state.phase === 'playing' || state.phase === 'ended')
-                return { phase: 'ready', blocksSeed: Math.random(), points: 0, keysFound: 0, secretsFound: 0 }
+                return { phase: 'ready', blocksSeed: Math.random(), ...fresh }
                 return {}
             })
         },

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import useGame, { BALLS, playerTracker } from "./stores/useGame.jsx";
-
-const ROUND_SECONDS = 120;
+import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
+import LevelReview from "./LevelReview.jsx";
 
 // ------------------------------------------------------------------ panels
 
@@ -240,6 +239,8 @@ export default function Interface() {
         <Prizes />
         <Map />
       </div>
+
+      {phase === "review" && <LevelReview />}
 
       {phase === "ended" && (
         <div className="hud-restart" onClick={restart}>
