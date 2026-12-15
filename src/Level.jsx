@@ -15,6 +15,10 @@ import { useControls } from "leva";
 import { LEVELS } from "./levels/index.js";
 
 
+// The ball starts on the block at (0, -1, 0): a plain block there shows as
+// the start pad (#23)
+const asStart = (b) => (b[0] === 0 && b[1] === -1 && b[2] === 0 && b[3] === "cube" && !b[5] && !b[6] ? "start" : b[3]);
+
 export default function Level({
   levelId = "test",
   count,
@@ -302,6 +306,8 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
 //     />
 //   );
 // };
+// Collider wireframes (were always on): off by default, see Leva "debug"
+const { colliders } = useControls("debug", { colliders: { value: false, label: "physics colliders" } });
 const { backgroundColor } = useControls({
   backgroundColor: { value: '#f9beff', label: 'World Background Color' },
 });
@@ -395,7 +401,7 @@ const levelPositions = useMemo(
   useEffect(() => setLevelBlocks(levelPositions), [levelPositions]);
 
   return (
-    <Physics debug={true} gravity={gravityDirection} shadows>
+    <Physics debug={colliders} gravity={gravityDirection} shadows>
 
       <SceneInspector levelRef={level} />
       <DropControls />
@@ -422,7 +428,7 @@ const levelPositions = useMemo(
             <Block
               key={blockKeys.get(position) ?? index}
               position={position.slice(0, 3)}
-              blockType={position[3]}
+              blockType={asStart(position)}
               material={position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}

@@ -14,6 +14,8 @@ import { H, healthPace, healthWobble, healthSway, effectOn } from "./health.js";
 import WarpTunnel from "./WarpTunnel.jsx";
 import DeathFX from "./DeathFX.jsx";
 import Explosion from "./Explosion.jsx";
+import Transporter from "./Transporter.jsx";
+import { exitOpen } from "./StartEnd.jsx";
 import { fxSettings } from "./fxSettings.js";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
@@ -221,7 +223,6 @@ const OCCLUSION_STEP = 0.05; // sample spacing along the camera->ball line
 export default function Player({ positions }) {
   const { playJump, playLand, playFall, playPop } = useAudioControls();
   const start = useGame((state) => state.start);
-  const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
   const floorMeshes = useGame((state) => state.objectPositions); // "floor" meshes from SceneInspector
 
@@ -372,6 +373,8 @@ export default function Player({ positions }) {
     }),
   });
   const tunnel = useRef();
+  const transporter = useRef(); // beam-out on the end pad (#23)
+  const gear = useRef(); // headband + rifle: beam out with the ball
   const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
   // Level controls, one folder per dusty block: density = particles per
   // puff, size = particle size, frequency = puffs per tile rolled
@@ -527,7 +530,13 @@ export default function Player({ positions }) {
 
     const { up } = axesOf(g.quaternion);
     const under = g.position.clone().sub(up);
-    if (blockType(under) === "end") end();
+    // End pad (#23): with every key found, beam out to the review screen.
+    // Locked, the pad flashes red and the ball carries on (StartEnd.jsx).
+    if (blockType(under) === "end" && exitOpen()) {
+      busy.current = true; // no more input: the ball is leaving
+      transporter.current?.play([ball.current, gear.current], () => useGame.getState().finishLevel());
+      return;
+    }
     if (gridKey(under) !== warpedTo.current) warpedTo.current = "";
     if (warp(under, up)) return;
 
@@ -551,6 +560,7 @@ export default function Player({ positions }) {
     warpUniforms.uWarp.value = 0;
     warpUniforms.uStretch.value = 0;
     tunnel.current?.hide();
+    transporter.current?.clear();
     dying.current = false;
     fx.current?.clear();
     if (squash.current) {
@@ -1330,7 +1340,10 @@ export default function Player({ positions }) {
           </group>
         </group>
         {/* headband + rifle ride with the ball but don't roll with it (issue #29) */}
-        <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
+        <group ref={gear}>
+          <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
+        </group>
+        <Transporter ref={transporter} />
       </group>
       <WeaponFX ref={weaponFx} />
 
