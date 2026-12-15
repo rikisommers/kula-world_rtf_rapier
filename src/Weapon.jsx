@@ -9,7 +9,9 @@ import useGame, { playerTracker } from "./stores/useGame.jsx";
 // Weapon (issue #29): once a supply crate has given the rifle (#30), the ball
 // wears a Rambo headband and carries an AK on its right side. F fires one
 // round straight ahead along the ball's facing; the first block in the line
-// takes the hit. Brick and thin-ice blocks break; anything else sparks.
+// takes the hit. Brick and thin-ice blocks break after `shotsToBreak` hits
+// (Leva "weapon"), and bring down the breakable blocks stacked above them;
+// anything else sparks.
 // Drawn, the rifle sits in front of the ball like a first-person view and
 // fires straight ahead; rolling forward tilts it left and up. Hold F for
 // automatic fire.
@@ -30,6 +32,7 @@ const DROP_KEY = "KeyG";
 // Tuning, edited live from the "weapon" Leva folder
 const W = {
   range: 10, // tiles
+  shotsToBreak: 3, // hits a brick / thin-ice block takes before it breaks
   cooldown: 0.11, // seconds between shots (held F fires at this rate)
   gunScale: 1.5, // bigger than life so it reads in the game camera
   // in hand: in front of the ball, right of centre, first-person style
@@ -257,6 +260,7 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     tiltShift: { value: W.tiltShift, min: 0, max: 0.3, step: 0.005, label: "moving: shift in" },
     bob: { value: W.bob, min: 0, max: 0.08, step: 0.002, label: "moving: bob" },
     range: { value: W.range, min: 1, max: 30, step: 1, label: "range (tiles)" },
+    shotsToBreak: { value: W.shotsToBreak, min: 1, max: 12, step: 1, label: "shots to break" },
     cooldown: { value: W.cooldown, min: 0.05, max: 1.5, step: 0.01, label: "fire delay (s)" },
     sway: { value: W.sway, min: 0, max: 3, step: 0.05, label: "headband sway" },
     trail: { value: W.trail, min: 0, max: 3, step: 0.05, label: "headband trail" },
@@ -378,8 +382,20 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     if (!hit) return;
     const mat = materialAt(hit);
     if (BREAKABLE[mat]) {
-      state.breakBlock(hit);
-      fx.current?.shatter(hit, BREAKABLE[mat], mat === "a");
+      const key = (c) => `${c.x},${c.y},${c.z}`;
+      state.hitBlock(key(hit));
+      if (useGame.getState().blockHits[key(hit)] < W.shotsToBreak) {
+        fx.current?.sparks(to, fwd.clone().negate()); // chipped, still standing
+        return;
+      }
+      // it gives way, and the breakable blocks stacked on it (above, the way
+      // the ball stands) come down with it, one after another
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(_q).round();
+      const column = [hit.clone()];
+      for (let c = hit.clone().add(up); hasBlock(c) && BREAKABLE[materialAt(c)]; c = c.clone().add(up)) column.push(c);
+      const mats = column.map((c) => materialAt(c));
+      state.breakBlocks(column.map(key));
+      column.forEach((c, i) => gsap.delayedCall(i * 0.07, () => fx.current?.shatter(c, BREAKABLE[mats[i]], mats[i] === "a")));
     } else {
       fx.current?.sparks(to, fwd.clone().negate());
     }
