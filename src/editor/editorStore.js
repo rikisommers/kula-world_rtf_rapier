@@ -39,6 +39,13 @@ const useEditor = create((set, get) => ({
   future: [],
   selected: null, // [x, y, z] of the selected block
   linking: null, // first warp block picked when linking a pair
+  // Artist tools (PR #33): the active tool, the block brush, the aspect
+  // brush, and the height of the build grid for starting blocks in open space
+  tool: "draw", // select | draw | erase | paint | aspect
+  material: saved?.material ?? "s",
+  aspect: "coin",
+  layer: -1, // y of the build grid's cells
+  stroke: false, // inside a drag stroke: edits merge into one undo step
 
   setEditing: (editing) => set({ editing, linking: null }),
   setTheme: (themeId) => {
@@ -46,6 +53,16 @@ const useEditor = create((set, get) => ({
     get().save();
   },
   select: (selected) => set({ selected }),
+  setTool: (tool) => set({ tool, linking: null }),
+  setMaterial: (material) => {
+    set({ material });
+    get().save();
+  },
+  setAspect: (aspect) => set({ aspect, tool: "aspect" }),
+  setLayer: (layer) => set({ layer: Math.max(-30, Math.min(30, layer)) }),
+  // A drag stroke: the first change pushes one undo step, the rest join it
+  beginStroke: () => set({ stroke: "new" }),
+  endStroke: () => set({ stroke: false }),
 
   // Replace the level (load / start from a level): undoable
   replace: (blocks, extra = {}) => get().edit(() => blocks.map((b) => [...b]), extra),
@@ -55,7 +72,9 @@ const useEditor = create((set, get) => ({
     const { blocks, past } = get();
     const next = fn(blocks.map((b) => [...b]));
     if (!next) return;
-    set({ blocks: next, past: [...past.slice(-HISTORY + 1), blocks], future: [], ...extra });
+    const { stroke } = get();
+    if (stroke === "open") set({ blocks: next, future: [], ...extra }); // same undo step as the stroke's first change
+    else set({ blocks: next, past: [...past.slice(-HISTORY + 1), blocks], future: [], ...extra, ...(stroke ? { stroke: "open" } : {}) });
     get().save();
   },
   undo: () => {
@@ -71,9 +90,9 @@ const useEditor = create((set, get) => ({
     get().save();
   },
   save: () => {
-    const { blocks, themeId, source } = get();
+    const { blocks, themeId, source, material } = get();
     try {
-      localStorage.setItem(STORAGE, JSON.stringify({ blocks, themeId, source }));
+      localStorage.setItem(STORAGE, JSON.stringify({ blocks, themeId, source, material }));
     } catch {
       /* storage full or off: the editor still works */
     }
@@ -99,6 +118,20 @@ const useEditor = create((set, get) => ({
       return bs;
     }),
   // Toggles on the selected block
+  // Per-block option (the 7th field): set `name` to `value`, or clear it if it
+  // already has that value. Used for supply drops (#30), rations (#31).
+  toggleOption: (cell, name, value) =>
+    get().edit((bs) => {
+      const b = bs.find((b) => cellKey(b) === key(...cell));
+      if (!b) return null;
+      while (b.length < 6) b.push(false);
+      const opts = { ...(b[6] ?? {}) };
+      if (opts[name] === value) delete opts[name];
+      else opts[name] = value;
+      if (Object.keys(opts).length) b[6] = opts;
+      else b.length = 6;
+      return bs;
+    }),
   toggleCoin: (cell) =>
     get().edit((bs) => {
       const b = bs.find((b) => cellKey(b) === key(...cell));
