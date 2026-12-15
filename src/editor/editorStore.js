@@ -99,6 +99,20 @@ const useEditor = create((set, get) => ({
       return bs;
     }),
   // Toggles on the selected block
+  // Per-block option (the 7th field): set `name` to `value`, or clear it if it
+  // already has that value. Used for supply drops (#30), rations (#31).
+  toggleOption: (cell, name, value) =>
+    get().edit((bs) => {
+      const b = bs.find((b) => cellKey(b) === key(...cell));
+      if (!b) return null;
+      while (b.length < 6) b.push(false);
+      const opts = { ...(b[6] ?? {}) };
+      if (opts[name] === value) delete opts[name];
+      else opts[name] = value;
+      if (Object.keys(opts).length) b[6] = opts;
+      else b.length = 6;
+      return bs;
+    }),
   toggleCoin: (cell) =>
     get().edit((bs) => {
       const b = bs.find((b) => cellKey(b) === key(...cell));

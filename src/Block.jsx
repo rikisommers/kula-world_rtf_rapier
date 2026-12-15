@@ -25,7 +25,8 @@ export default function Block({
   blockType,
   material,
   hasCoin,
-  hasKey
+  hasKey,
+  options
 }) {
 
   //console.log(material)
@@ -52,6 +53,7 @@ export default function Block({
     material={material}
     hasCoin={hasCoin}
     hasKey={hasKey}
+    options={options}
 
     />
 

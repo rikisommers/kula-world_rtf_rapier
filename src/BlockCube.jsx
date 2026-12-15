@@ -7,6 +7,7 @@ import Pickup from "./Pickup.jsx";
 import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
+import SupplyDrop from "./SupplyDrop.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -91,7 +92,8 @@ export default function BlockCube({
   position = [0, 0, 0],
   geometry,
   material,
-  hasCoin
+  hasCoin,
+  options
  }) {
 
   const coin = useGLTF("./coin.glb");
@@ -305,6 +307,7 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
 
 {coinElement}
+{options?.drop && <SupplyDrop kind={options.drop} position={position} />}
   
 
       <mesh geometry={boxGeometry} material={transparentMaterial}   name="floor">
