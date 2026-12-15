@@ -5,11 +5,33 @@ import Level from "./Level.jsx";
 import useGame from "./stores/useGame.jsx";
 import { useControls, button } from "leva";
 import { LEVELS } from "./levels/index.js";
+import { THEMES } from "./levels/themes.js";
+import { measureLevel } from "./levels/difficulty.js";
+import { generateLevel } from "./levels/generate.js";
+
+// Difficulty of each level (issue #21), shown in the picker: "Sand: Dune Steps · 3.4 medium"
+const rated = (l) => {
+  const m = measureLevel(l.blocks);
+  l.difficulty = m;
+  return m.solvable ? `${l.name} · ${m.score} ${m.band}` : `${l.name} · unsolvable`;
+};
+
+// A generated level (issue #21): made from the "generate level" panel, kept
+// under one id so it can be picked again. Starts as a medium sand level.
+const generate = (themeId, target, seed) => {
+  const theme = THEMES[themeId];
+  const g = generateLevel({ theme, target, seed });
+  if (!g) return null;
+  LEVELS.generated = { name: "Generated", theme, blocks: g.blocks, difficulty: g.measure };
+  return g;
+};
+generate("sand", 4, 1);
 
 // Level picker: the original test level plus the themed levels
 const LEVEL_OPTIONS = {
   "Test level": "test",
-  ...Object.fromEntries(Object.entries(LEVELS).map(([id, l]) => [l.name, id])),
+  ...Object.fromEntries(Object.entries(LEVELS).filter(([id]) => id !== "generated").map(([id, l]) => [rated(l), id])),
+  "Generated (see generate level)": "generated",
 };
 
 export default function Experience() {
@@ -18,11 +40,32 @@ export default function Experience() {
   const blocksSeed = useGame((state) => state.blocksSeed);
   const levelId = useGame((state) => state.levelId);
   const setLevelId = useGame((state) => state.setLevelId);
+  const levelVersion = useGame((state) => state.levelVersion);
+  const loadLevel = useGame((state) => state.loadLevel);
   const [, setLevelControls] = useControls("level", () => ({
     level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
     // TEMP until the end block finishes levels (#23)
     "finish level (test)": button(() => useGame.getState().finishLevel()),
   }));
+  // Generator: pick a theme and a difficulty (0 easy .. 10 very hard)
+  const genValues = useRef();
+  const [genControls, setGen] = useControls("generate level", () => ({
+    theme: { value: "sand", options: Object.keys(THEMES) },
+    difficulty: { value: 4, min: 0, max: 10, step: 0.5 },
+    seed: { value: 1, step: 1 },
+    generate: button(() => {
+      const { theme, difficulty, seed } = genValues.current;
+      const g = generate(theme, difficulty, seed);
+      if (!g) return setGen({ result: "couldn't build one: try another seed" });
+      const m = g.measure;
+      setGen({ result: `${m.score} ${m.band}, par ${m.par}s, ${m.metrics.jumps} jumps` });
+      loadLevel("generated");
+    }),
+    "new seed": button(() => setGen({ seed: Math.floor(Math.random() * 10000) })),
+    result: { value: "", editable: false },
+  }), { collapsed: true });
+  genValues.current = genControls;
+
   // keep the picker in step when "next level" changes the level
   useEffect(() => { setLevelControls({ level: levelId }); }, [levelId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -35,7 +78,7 @@ export default function Experience() {
 
           <Lights />
           <Level
-            key={levelId} // a new level loads fresh (player back at the start)
+            key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
             levelId={levelId}
             count={blocksCount}
             seed={blocksSeed}

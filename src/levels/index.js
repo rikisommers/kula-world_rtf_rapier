@@ -72,7 +72,7 @@ const moss = level({
     box([-2, 2], [-3, -3], [-9, -12], "o"), // lower ruin under the floor (roll round the edge)
   ],
   coins: [[0, -1, -3], [0, -1, -5], [0, -1, -7], [-1, -1, -10], [1, -1, -11], [2, -1, -15], [0, -3, -11]],
-  keys: [[3, -1, -18]],
+  keys: [[3, 0, -18]], // on top of the slide stopper (at y -1 it was buried under it)
   end: [-2, -3, -9],
 });
 
