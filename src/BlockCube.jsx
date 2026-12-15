@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
 import WarpPortal from "./WarpPortal.jsx";
+import Pickup from "./Pickup.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -196,20 +197,10 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
   let coinElement = null;
 
-  if(hasCoin){
-    coinElement =(
-    <primitive
-        name="coin"
-        material={myMaterial}
-        position={[0, 1.2, 0]}
-        rotation={[1.5,0,0]}
-        object={coin.scene.clone()} // Clone the scene for each instance
-        scale={0.3}
-        ref={coinRef} // Reference to the mesh for GSAP animation
-
-        //  position={position}
-      />
-    )
+  if (hasCoin) {
+    coinElement = (
+      <Pickup kind="coin" object={coin.scene} rotation={[1.5, 0, 0]} scale={0.3} offset={[0, 1.2, 0]} />
+    );
   }
 
 

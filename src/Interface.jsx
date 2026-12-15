@@ -103,7 +103,8 @@ function PlayerSelect() {
 
 function Secrets() {
   const found = useGame((state) => state.secretsFound);
-  const total = useGame((state) => state.levelBlocks.filter((b) => b[3] === "secret").length);
+  // keys count as secrets (issue #16)
+  const total = useGame((state) => state.levelBlocks.filter((b) => b[3] === "secret" || b[3] === "key").length);
   return (
     <Panel label="Secrets" className="hud-secrets">
       <div className="hud-value">

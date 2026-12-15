@@ -47,6 +47,17 @@ export default create(subscribeWithSelector((set) =>
             return { ball: BALLS[(i + step + BALLS.length) % BALLS.length] };
           }),
         setLevelBlocks: (levelBlocks) => set({ levelBlocks }),
+
+        // A pickup was collected (see Pickup.jsx): coins score, keys also
+        // count as keys and secrets
+        collect: (kind, points) =>
+          set((state) => ({
+            points: state.points + points,
+            ...(kind === "key" && {
+              keysFound: state.keysFound + 1,
+              secretsFound: state.secretsFound + 1,
+            }),
+          })),
     
 
        
@@ -90,7 +101,7 @@ export default create(subscribeWithSelector((set) =>
             {
                 console.log('ready')
                 if(state.phase === 'playing' || state.phase === 'ended')
-                return { phase: 'ready', blocksSeed: Math.random() }
+                return { phase: 'ready', blocksSeed: Math.random(), points: 0, keysFound: 0, secretsFound: 0 }
                 return {}
             })
         },

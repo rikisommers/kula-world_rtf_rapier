@@ -287,3 +287,20 @@ body,
   cursor: pointer;
   text-align: center;
 }
+
+/* Score that floats up from a collected coin or key (Pickup.jsx) */
+.pickup-score {
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 22px;
+  color: #ffd84a;
+  text-shadow: 0 2px 0 #7a4b00, 0 0 12px rgba(255, 216, 74, 0.8);
+  white-space: nowrap;
+  animation: pickup-float 0.9s ease-out forwards;
+}
+.pickup-score.pickup-key { color: #fff2b0; font-size: 26px; }
+@keyframes pickup-float {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  20% { transform: translateY(-10px) scale(1.15); opacity: 1; }
+  100% { transform: translateY(-60px) scale(1); opacity: 0; }
+}
