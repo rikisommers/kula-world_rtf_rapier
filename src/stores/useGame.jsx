@@ -28,7 +28,7 @@ const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review:
 // Supply drops (issue #30): what each crate holds
 export const DROP_ROUNDS = 30;
 
-export default create(subscribeWithSelector((set, get) =>
+const useGame = create(subscribeWithSelector((set, get) =>
 {
 
 
@@ -227,3 +227,8 @@ export default create(subscribeWithSelector((set, get) =>
       },
     }
 }))
+
+export default useGame;
+
+// Dev-only handle for automated play-tests (screenshots, input bugs)
+if (import.meta.env.DEV) window.__kula = { useGame, playerTracker };
