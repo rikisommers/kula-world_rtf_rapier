@@ -400,6 +400,7 @@ const levelPositions = useMemo(
               material={position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}
+              options={position[6]}
             />
         ))}
       </group>
