@@ -430,3 +430,18 @@ body,
 .ed-bad { color: #f87171; }
 
 .hud-ammo.slung .hud-value { opacity: 0.55; }
+
+/* ------------------------------------------------ after death (#27) */
+.hud-afterlife { position: fixed; inset: 0; pointer-events: none; z-index: 4; animation: afterlife-in calc(var(--len) * 0.4) ease-out both;
+  background: radial-gradient(ellipse at center, rgba(255, 250, 235, 0) 35%, rgba(20, 12, 8, 0.55) 100%); backdrop-filter: saturate(0.35) brightness(0.9); }
+.hud-afterlife-card { position: absolute; left: 0; right: 0; top: 60%; text-align: center; color: #fff; text-shadow: 0 0 18px rgba(255, 236, 190, 0.9), 0 2px 6px rgba(0, 0, 0, 0.6);
+  animation: afterlife-card calc(var(--len) * 0.5) ease-out both; animation-delay: calc(var(--len) * 0.12); }
+.hud-afterlife-title { font-family: "Bebas Neue", sans-serif; font-size: 96px; letter-spacing: 0.25em; line-height: 1; }
+.hud-afterlife-cause { font-family: "Share Tech Mono", monospace; font-size: 18px; letter-spacing: 0.15em; text-transform: uppercase; margin-top: 8px; color: #ffe9c2; }
+.hud-afterlife-skip { font-family: "Share Tech Mono", monospace; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; margin-top: 28px; opacity: 0.7;
+  animation: afterlife-skip 1.4s ease-in-out infinite alternate; animation-delay: 1s; }
+.hud-afterlife-white { position: absolute; inset: 0; background: #fffaf0; opacity: 0; animation: afterlife-white calc(var(--len) * 0.2) ease-in both; animation-delay: calc(var(--len) * 0.8); }
+@keyframes afterlife-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes afterlife-card { from { opacity: 0; transform: translateY(18px); letter-spacing: 0.4em; } to { opacity: 1; transform: none; } }
+@keyframes afterlife-skip { from { opacity: 0.25; } to { opacity: 0.8; } }
+@keyframes afterlife-white { from { opacity: 0; } to { opacity: 1; } }

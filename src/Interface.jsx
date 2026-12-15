@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { H } from "./health.js";
 import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
 import LevelReview from "./LevelReview.jsx";
+import { AFTER } from "./deaths.js";
 import useEditor from "./editor/editorStore.js";
 import EditorToolbar from "./editor/EditorToolbar.jsx";
 
@@ -287,6 +288,23 @@ function Map() {
 
 // ------------------------------------------------------------------ HUD
 
+// After death (#27): a dim, washed-out view with an R.I.P. card, then a
+// white-out into the restart (timed to the after-death scene's length)
+function Afterlife() {
+  const a = useGame((state) => state.afterlife);
+  if (!a || !AFTER.overlay) return null;
+  return (
+    <div key={a.at} className="hud-afterlife" style={{ "--len": `${a.duration}s` }}>
+      <div className="hud-afterlife-card">
+        <div className="hud-afterlife-title">R.I.P.</div>
+        <div className="hud-afterlife-cause">{a.label}</div>
+        <div className="hud-afterlife-skip">press any key to restart</div>
+      </div>
+      <div className="hud-afterlife-white" />
+    </div>
+  );
+}
+
 export default function Interface() {
   const phase = useGame((state) => state.phase);
   const restart = useGame((state) => state.restart);
@@ -317,6 +335,7 @@ export default function Interface() {
       </div>
 
       {phase === "review" && <LevelReview />}
+      <Afterlife />
 
       {phase === "ended" && (
         <div className="hud-restart" onClick={restart}>

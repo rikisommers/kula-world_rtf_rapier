@@ -133,8 +133,6 @@ export default function Ration({ kind, position }) {
 export function HealthControls() {
   const v = useControls("health", {
     health: { value: 100, min: 0, max: 100, step: 1, label: "set health", onChange: (h, _, ctx) => !ctx.initial && useGame.setState({ health: h }) },
-    spikes: { value: H.damage.spikes, min: 0, max: 100, step: 1, label: "spike damage" },
-    pit: { value: H.damage.pit, min: 0, max: 100, step: 1, label: "pit damage" },
     grace: { value: H.grace, min: 0, max: 5, step: 0.1, label: "grace (s)" },
     weak: { value: H.weak, min: 0, max: 100, step: 1, label: "weak below" },
     critical: { value: H.critical, min: 0, max: 100, step: 1, label: "critical below" },
@@ -149,8 +147,6 @@ export function HealthControls() {
     "smoke cigs": button(() => eat("cigs")),
     "smoke joint": button(() => eat("joint")),
   });
-  H.damage.spikes = v.spikes;
-  H.damage.pit = v.pit;
   for (const k of ["grace", "weak", "critical", "slowWeak", "slowCritical", "wobble", "sway"]) H[k] = v[k];
   return null;
 }

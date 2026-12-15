@@ -104,6 +104,9 @@ const useGame = create(subscribeWithSelector((set, get) =>
           }),
         setLevelBlocks: (levelBlocks) => set({ levelBlocks }),
 
+        // After-death scene (#27): { kind, label, at, duration } while it plays
+        afterlife: null,
+
         // ------------------------------ WEAPON (issues #29, #30)
         gun: false,
         ammo: 0,

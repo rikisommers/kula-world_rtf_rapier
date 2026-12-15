@@ -7,7 +7,7 @@ import useGame from "./stores/useGame.jsx";
 
 export const H = {
   max: 100,
-  damage: { spikes: 35, pit: 60 }, // the mine and falling out of the world still kill
+  // damage per hazard: see DEATHS in deaths.js (Leva "death: <kind>")
   grace: 1.2, // seconds after a hit when hazards can't hurt again
   // low health handling
   weak: 50, // below this: slower rolling and a wobble
