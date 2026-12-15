@@ -242,7 +242,42 @@ export default function Player({ positions }) {
     });
     return gltf.scene;
   }, [ballChoice]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [subscribeKeys, getKeys] = useKeyboardControls();
+  const [subscribeKeys] = useKeyboardControls();
+  // Held keys, tracked here rather than read from drei's KeyboardControls:
+  // drei only clears a key on its keyup, and a keyup that never arrives
+  // (window loses focus, Cmd held on a Mac, a native <select> menu opening)
+  // left "forward" stuck on, rolling the ball for ever. These clear on blur,
+  // tab switch and Cmd release, and ignore keys typed into form fields.
+  const held = useRef(new Set());
+  useEffect(() => {
+    const inField = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName ?? "") || e.target?.isContentEditable;
+    const down = (e) => {
+      if (inField(e) || e.metaKey || e.ctrlKey) return;
+      held.current.add(e.code);
+    };
+    const up = (e) => {
+      held.current.delete(e.code);
+      if (e.key === "Meta" || e.key === "Control") held.current.clear();
+    };
+    const clear = () => held.current.clear();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", clear);
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, []);
+  const getKeys = () => {
+    const h = held.current;
+    return {
+      forward: h.has("KeyW") || h.has("ArrowUp"),
+      run: h.has("ShiftLeft") || h.has("ShiftRight"),
+    };
+  };
 
   const group = useRef();
   const body = useRef();
@@ -792,6 +827,13 @@ export default function Player({ positions }) {
     }
     tl.call(playLand);
     tl.call(() => puffAt(land, up, 1.6)); // landing on dirt kicks up more dust
+    // Forward held at touchdown: keep rolling. Squash without holding the ball
+    // (and skip any ball bounces), so the next step starts straight away.
+    tl.call(() => {
+      if (!getKeys().forward) return;
+      tl.progress(1);
+      addLandSquash(gsap.timeline());
+    });
     addLandSquash(tl);
     return land;
   };
