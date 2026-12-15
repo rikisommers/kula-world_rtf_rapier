@@ -1,101 +1,64 @@
-// In-game level editor (issue #22). Shown instead of the level while editing
-// (toggle with the ` key, or "edit level" in Leva's level folder).
+// In-game level editor (issue #22, artist tools from PR #33). Shown instead
+// of the level while editing (toggle with the ` key). The game HUD is
+// replaced by the editor toolbar (EditorToolbar.jsx).
 //
-// Mouse, pointing at a block face (the cursor snaps to it):
-//   click             add a block of the palette material on that face
-//   shift-click       remove the block
-//   alt-click         select the block (for the toggles in the editor panel)
-//   drag              orbit; right-drag pans; wheel zooms
-// Keys: P paint the pointed-at block, T play-test from it, Delete removes the
-// selected block, cmd/ctrl-Z undo, shift-cmd/ctrl-Z (or ctrl-Y) redo.
+// Tools work like brushes in an image editor:
+//   Select (V)  click a block to select it; drag orbits
+//   Draw   (B)  click or drag to lay blocks of the brush material, on the
+//               face you point at, or on the build grid in open space
+//   Erase  (E)  click or drag to remove blocks
+//   Paint  (G)  click or drag to change blocks to the brush material
+//   Aspect (A)  click to toggle the aspect brush (coin, key, end, drops...)
+//               on a block; drag to give it to every block along the stroke
+// A stroke stays on the plane of the first face it touched, and undoes as
+// one step. With a brush tool, right-drag orbits, middle-drag pans, the
+// wheel zooms, and holding Space lets the left button orbit. [ and ] move
+// the build grid down / up a level. T play-tests from the block under the
+// cursor, cmd/ctrl-Z undo, shift-cmd/ctrl-Z (or ctrl-Y) redo, Delete removes
+// the selected block, Esc clears the selection.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useThree } from "@react-three/fiber";
 import { OrbitControls, Line } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
-import { useControls, button } from "leva";
 import Block from "../Block.jsx";
 import useGame, { playerTracker } from "../stores/useGame.jsx";
-import { LEVELS } from "../levels/index.js";
-import { THEMES } from "../levels/themes.js";
-import { measureLevel } from "../levels/difficulty.js";
-import useEditor, { cellKey, START, blankLevel, toJSON, fromJSON } from "./editorStore.js";
-
-// Every block material, by name (the codes in Level.jsx / BlockCube.jsx)
-export const MATERIALS = {
-  original: "c",
-  sand: "s",
-  dirt: "d",
-  tarmac: "t",
-  grass: "m",
-  "long grass": "h",
-  moss: "o",
-  mud: "u",
-  "cracked ice": "i",
-  "slippery ice": "k",
-  water: "w",
-  lava: "l",
-  "lava flow": "f",
-  glass: "q",
-  wood: "n",
-  random: "r",
-  warp: "v",
-  "spike strip": "x",
-  "pit trap": "p",
-  "buried mine": "b",
-  "clay brick (breakable)": "y",
-  "red brick (breakable)": "j",
-  "thin ice (breakable)": "a",
-};
-const NAME = Object.fromEntries(Object.entries(MATERIALS).map(([n, c]) => [c, n]));
-
-// Palette: the theme's blocks first, then the rest
-const paletteFor = (themeId) => {
-  const own = Object.values(THEMES[themeId]?.blocks ?? {});
-  const first = own.map((c) => [`★ ${NAME[c] ?? c}`, c]);
-  const rest = Object.entries(MATERIALS).filter(([, c]) => !own.includes(c));
-  return Object.fromEntries([...first, ...rest]);
-};
-
-// Translate a level so `cell` sits on the start block (the ball always starts there)
-const startFrom = (blocks, cell) => {
-  const d = [START[0] - cell[0], START[1] - cell[1], START[2] - cell[2]];
-  return blocks.map((b) => {
-    const moved = [b[0] + d[0], b[1] + d[1], b[2] + d[2], ...b.slice(3, 6)];
-    if (b[6]?.warpTo) moved[6] = { ...b[6], warpTo: b[6].warpTo.map((v, i) => v + d[i]) };
-    else if (b[6]) moved[6] = b[6];
-    return moved;
-  });
-};
-
-const download = (name, text) => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
-};
+import useEditor, { cellKey, START } from "./editorStore.js";
+import { aspectById } from "./aspects.js";
+import { startFromLevel, playTest } from "./actions.js";
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const pickMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+const _m = new THREE.Matrix4();
+// aspect markers: what a block carries, drawn on top of it
 const crateMarker = new THREE.BoxGeometry(0.5, 0.35, 0.42);
 const crateGunMaterial = new THREE.MeshStandardMaterial({ color: "#a9835a", roughness: 0.9 });
 const crateAmmoMaterial = new THREE.MeshStandardMaterial({ color: "#8f7a4e", roughness: 0.9 });
-const pickMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-const _m = new THREE.Matrix4();
+
+const TOOL_COLOR = { draw: "#38bdf8", erase: "#ef4444", paint: "#f59e0b", aspect: "#a855f7", select: "#facc15" };
+export const TOOL_KEYS = { KeyV: "select", KeyB: "draw", KeyE: "erase", KeyG: "paint", KeyA: "aspect" };
+
+// Plane of a cell face: the face of `cell` on the side `normal` points to
+const facePlane = (cell, normal) => {
+  const n = new THREE.Vector3(...normal);
+  const p = new THREE.Vector3(...cell).addScaledVector(n, 0.5);
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(n, p);
+};
 
 export default function LevelEditor() {
   const blocks = useEditor((s) => s.blocks);
   const selected = useEditor((s) => s.selected);
   const linking = useEditor((s) => s.linking);
-  const themeId = useEditor((s) => s.themeId);
+  const tool = useEditor((s) => s.tool);
+  const layer = useEditor((s) => s.layer);
   const ed = useEditor.getState;
-  const loadLevel = useGame((s) => s.loadLevel);
   const levelId = useGame((s) => s.levelId);
-  const [hover, setHover] = useState(null); // { cell, target }
+  const [hover, setHover] = useState(null); // { cell, target, onGrid, normal }
   const hoverRef = useRef(null);
   hoverRef.current = hover;
   const pick = useRef();
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
+  const [space, setSpace] = useState(false);
 
   // Keep pickups and hazards from reacting to a ball that isn't there
   useEffect(() => {
@@ -106,16 +69,8 @@ export default function LevelEditor() {
 
   // Start from the current level the first time the editor opens
   useEffect(() => {
-    const s = ed();
-    if (s.source === null) startFromLevel(levelId);
+    if (ed().source === null) startFromLevel(levelId);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const startFromLevel = (id) => {
-    const lv = LEVELS[id];
-    const themeKey = Object.keys(THEMES).find((k) => THEMES[k] === lv?.theme) ?? ed().themeId;
-    ed().replace(lv?.blocks ?? blankLevel(), { source: id, themeId: themeKey, selected: null });
-    setPanel({ theme: themeKey });
-  };
 
   // Frame the level from above-behind when the editor opens or a level loads
   const source = useEditor((s) => s.source);
@@ -139,151 +94,168 @@ export default function LevelEditor() {
     mesh.computeBoundingSphere();
   }, [blocks]);
 
-  const difficulty = useMemo(() => measureLevel(blocks), [blocks]);
-  const selBlock = selected && blocks.find((b) => cellKey(b) === selected.join(","));
-
-  // ---------------------------------------------------------------- panel
-  const values = useRef();
-  const [panel, setPanel] = useControls("editor", () => ({
-    palette: { value: "s", options: paletteFor(ed().themeId) },
-    theme: { value: ed().themeId, options: Object.keys(THEMES) },
-    difficulty: { value: "", editable: false },
-    selected: { value: "", editable: false },
-    coin: button(() => ed().selected && ed().toggleCoin(ed().selected)),
-    key: button(() => ed().selected && ed().toggleType(ed().selected, "key")),
-    end: button(() => ed().selected && ed().toggleType(ed().selected, "end")),
-    "gun drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "gun")),
-    "ammo drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "ammo")),
-    "make start": button(() => ed().selected && ed().setStart(ed().selected)),
-    "paint selected": button(() => ed().selected && ed().paint(ed().selected, values.current.palette)),
-    "link warp…": button(() => {
-      const s = ed().selected;
-      const b = s && ed().blocks.find((x) => cellKey(x) === s.join(","));
-      if (b?.[4] === "v") useEditor.setState({ linking: s });
-    }),
-    undo: button(() => ed().undo()),
-    redo: button(() => ed().redo()),
-    "play-test from selected": button(() => playTest(ed().selected ?? START)),
-    "save (download)": button(() => download("level.json", toJSON(ed().blocks, ed().themeId))),
-    "copy JSON": button(() => navigator.clipboard?.writeText(toJSON(ed().blocks, ed().themeId))),
-    "load file…": button(() => openFile()),
-    "paste JSON…": button(() => {
-      const text = window.prompt("Paste level JSON");
-      if (text) loadText(text);
-    }),
-    "start from current level": button(() => startFromLevel(useGame.getState().levelId === "edited" ? ed().source : useGame.getState().levelId)),
-    "new blank level": button(() => ed().replace(blankLevel(), { source: "blank", selected: null })),
-  }), [themeId]); // rebuilt when the theme changes, so the palette lists its blocks first
-  values.current = panel;
-
-  // theme picked in the panel -> the level's theme (loads set both)
-  // (only on a real change: on mount the panel still holds the old theme)
-  const lastTheme = useRef(panel.theme);
-  useEffect(() => {
-    if (panel.theme === lastTheme.current) return;
-    lastTheme.current = panel.theme;
-    if (panel.theme !== ed().themeId) ed().setTheme(panel.theme);
-  }, [panel.theme]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // palette follows the theme
-  useEffect(() => {
-    // leva can't swap a select's options in place: re-set the value so it stays valid
-    if (values.current.theme !== themeId) {
-      lastTheme.current = themeId; // a load changed it: show it, don't echo it back
-      setPanel({ theme: themeId });
-    }
-    const own = Object.values(THEMES[themeId]?.blocks ?? {});
-    if (own.length && !own.includes(values.current.palette)) setPanel({ palette: own[0] });
-  }, [themeId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const m = difficulty;
-    setPanel({ difficulty: m.solvable ? `${m.score} ${m.band} · par ${m.par}s · ${m.metrics.jumps} jumps` : `unsolvable: ${m.reason}` });
-  }, [difficulty]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const b = selBlock;
-    setPanel({
-      selected: linking
-        ? "linking: alt-click the other warp"
-        : b
-        ? `${b.slice(0, 3).join(", ")} ${NAME[b[4]] ?? b[4]}${b[3] !== "cube" ? ` · ${b[3]}` : ""}${b[5] ? " · coin" : ""}${b[6]?.warpTo ? ` → ${b[6].warpTo.join(",")}` : ""}${b[6]?.drop ? ` · ${b[6].drop} drop` : ""}`
-        : "alt-click a block",
-    });
-  }, [selBlock, linking]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ---------------------------------------------------------------- load / play
-  const loadText = (text) => {
-    try {
-      const { blocks: bs, themeId: t } = fromJSON(text);
-      ed().replace(bs, { source: "file", selected: null, ...(t && THEMES[t] ? { themeId: t } : {}) });
-      if (t && THEMES[t]) setPanel({ theme: t });
-    } catch (err) {
-      window.alert(`Couldn't load that level: ${err.message}`);
-    }
-  };
-  const openFile = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.onchange = () => input.files[0]?.text().then(loadText);
-    input.click();
-  };
-  const playTest = (cell) => {
-    const bs = ed().blocks;
-    if (!bs.some((b) => cellKey(b) === cell.join(","))) return;
-    LEVELS.edited = { name: "Edited", theme: THEMES[ed().themeId], blocks: startFrom(bs, cell) };
-    ed().setEditing(false);
-    loadLevel("edited");
-  };
-
   // ---------------------------------------------------------------- keys
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.code === "KeyZ") {
+      const s = ed();
+      if (e.code === "Space") {
         e.preventDefault();
-        e.shiftKey ? ed().redo() : ed().undo();
+        setSpace(true);
+      } else if (mod && e.code === "KeyZ") {
+        e.preventDefault();
+        e.shiftKey ? s.redo() : s.undo();
       } else if (mod && e.code === "KeyY") {
         e.preventDefault();
-        ed().redo();
-      } else if ((e.code === "Delete" || e.code === "Backspace") && ed().selected) ed().remove(ed().selected);
-      else if (e.code === "KeyP" && hoverRef.current) ed().paint(hoverRef.current.cell, values.current.palette);
-      else if (e.code === "KeyT" && hoverRef.current) playTest(hoverRef.current.cell);
+        s.redo();
+      } else if (mod) return;
+      else if (TOOL_KEYS[e.code]) s.setTool(TOOL_KEYS[e.code]);
+      else if (e.code === "BracketLeft") s.setLayer(s.layer - 1);
+      else if (e.code === "BracketRight") s.setLayer(s.layer + 1);
+      else if ((e.code === "Delete" || e.code === "Backspace") && s.selected) s.remove(s.selected);
+      else if (e.code === "KeyT" && hoverRef.current?.cell) playTest(hoverRef.current.cell);
       else if (e.code === "Escape") useEditor.setState({ linking: null, selected: null });
     };
+    const onUp = (e) => e.code === "Space" && setSpace(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---------------------------------------------------------------- pointer
-  const cellOf = (e) => {
-    const b = ed().blocks[e.instanceId];
-    if (!b || !e.face) return null;
-    const n = e.face.normal;
-    return { cell: [b[0], b[1], b[2]], target: [b[0] + Math.round(n.x), b[1] + Math.round(n.y), b[2] + Math.round(n.z)] };
+  // ---------------------------------------------------------------- pointing
+  const ray = useMemo(() => new THREE.Raycaster(), []);
+  const ndc = useMemo(() => new THREE.Vector2(), []);
+  const aim = (clientX, clientY) => {
+    const r = gl.domElement.getBoundingClientRect();
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
   };
-  const onMove = (e) => {
-    e.stopPropagation();
-    const h = cellOf(e);
-    if (h && (hover?.target.join() !== h.target.join() || hover?.cell.join() !== h.cell.join())) setHover(h);
+  // What the cursor is on: a block face (the block, and the empty cell in
+  // front of that face) or, in open space, a cell of the build grid
+  const hitAt = (clientX, clientY) => {
+    aim(clientX, clientY);
+    const h = ray.intersectObject(pick.current)[0];
+    if (h?.face) {
+      const b = ed().blocks[h.instanceId];
+      if (b) {
+        const n = h.face.normal;
+        const normal = [Math.round(n.x), Math.round(n.y), Math.round(n.z)];
+        return { cell: [b[0], b[1], b[2]], target: [b[0] + normal[0], b[1] + normal[1], b[2] + normal[2]], onGrid: false, normal };
+      }
+    }
+    const lay = ed().layer;
+    const g = ray.ray.intersectPlane(facePlane([0, lay, 0], [0, -1, 0]), new THREE.Vector3());
+    if (!g || g.distanceTo(camera.position) > 200) return null;
+    return { cell: null, target: [Math.round(g.x), lay, Math.round(g.z)], onGrid: true, normal: [0, 1, 0] };
   };
-  const onClick = (e) => {
-    e.stopPropagation();
-    if (e.delta > 4) return; // that was an orbit drag
-    const h = cellOf(e);
-    if (!h) return;
+  // Inside a stroke: the cell under the cursor on the stroke's face plane.
+  // Draw strokes lay blocks on the layer in front of that face; the others
+  // work on the blocks whose faces make up that plane.
+  const strokeHit = (clientX, clientY, st) => {
+    aim(clientX, clientY);
+    const p = ray.ray.intersectPlane(st.plane, new THREE.Vector3());
+    if (!p) return null;
+    const c = [p.x, p.y, p.z].map((v, i) => (i === st.axis ? st.value : Math.round(v)));
+    return st.tool === "draw" ? { cell: null, target: c, normal: st.normal } : { cell: c, target: c, normal: st.normal };
+  };
+
+  // Apply the tool at a hit
+  const apply = (h, st) => {
     const s = ed();
-    if (e.altKey) {
-      if (s.linking) {
-        const b = s.blocks.find((x) => cellKey(x) === h.cell.join(","));
-        if (b?.[4] === "v") s.link(s.linking, h.cell);
+    const exists = (c) => s.blocks.some((b) => cellKey(b) === c.join(","));
+    if (st.tool === "draw") {
+      if (!exists(h.target)) s.add(h.target, s.material);
+      return;
+    }
+    if (!h.cell || !exists(h.cell)) return;
+    if (st.tool === "erase") s.remove(h.cell);
+    else if (st.tool === "paint") s.paint(h.cell, s.material);
+    else if (st.tool === "aspect") {
+      const a = aspectById(s.aspect);
+      if (!a) return;
+      const b = s.blocks.find((x) => cellKey(x) === h.cell.join(","));
+      if (st.on === undefined) st.on = a.single ? true : !a.has(b); // the first block decides: give or take
+      a.set(h.cell, st.on);
+    }
+  };
+
+  const strokeRef = useRef(null); // { tool, plane, axis, value, normal, done, on }
+  const brush = tool !== "select";
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const down = (e) => {
+      if (e.button !== 0 || space) return;
+      const s = ed();
+      const h = hitAt(e.clientX, e.clientY);
+      if (!h) return;
+      if (s.tool === "select") {
+        if (!h.cell) return;
+        if (s.linking) {
+          const b = s.blocks.find((x) => cellKey(x) === h.cell.join(","));
+          if (b?.[4] === "v") s.link(s.linking, h.cell);
+        } else s.select(h.cell);
         return;
       }
-      s.select(h.cell);
-    } else if (e.shiftKey) s.remove(h.cell);
-    else s.add(h.target, values.current.palette);
-  };
+      if (s.tool !== "draw" && !h.cell) return;
+      const axis = h.normal.findIndex((v) => v !== 0);
+      const st = {
+        tool: s.tool,
+        // draw: the face pointed at (or the grid); others: the face of the first block
+        plane: h.onGrid ? facePlane([0, s.layer, 0], [0, -1, 0]) : facePlane(h.cell, h.normal),
+        axis,
+        value: s.tool === "draw" ? h.target[axis] : h.cell[axis],
+        normal: h.normal,
+        done: new Set(),
+      };
+      s.beginStroke();
+      st.done.add((s.tool === "draw" ? h.target : h.cell).join(","));
+      apply(h, st);
+      if (s.tool === "aspect" && aspectById(s.aspect)?.single) {
+        s.endStroke(); // start / warp link: one click, no stroke
+        return;
+      }
+      strokeRef.current = st;
+      el.setPointerCapture?.(e.pointerId);
+    };
+    const move = (e) => {
+      const st = strokeRef.current;
+      if (st) {
+        const h = strokeHit(e.clientX, e.clientY, st);
+        if (!h) return;
+        const k = (st.tool === "draw" ? h.target : h.cell).join(",");
+        setHover(h);
+        if (st.done.has(k)) return;
+        st.done.add(k);
+        apply(h, st);
+        return;
+      }
+      const h = hitAt(e.clientX, e.clientY);
+      const prev = hoverRef.current;
+      if (!h) prev && setHover(null);
+      else if (prev?.target.join() !== h.target.join() || prev?.cell?.join() !== h.cell?.join()) setHover(h);
+    };
+    const up = () => {
+      if (!strokeRef.current) return;
+      strokeRef.current = null;
+      ed().endStroke();
+    };
+    const leave = () => !strokeRef.current && setHover(null);
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      el.removeEventListener("pointerleave", leave);
+    };
+  }, [gl, camera, space]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warp links, drawn as lines between linked pairs
   const links = useMemo(
@@ -291,10 +263,20 @@ export default function LevelEditor() {
     [blocks]
   );
 
+  // Mouse buttons: Select orbits with the left button; brushes keep it for
+  // painting and orbit with the right button (or Space + left)
+  const mouseButtons = brush && !space
+    ? { LEFT: -1, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+    : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+
+  const color = TOOL_COLOR[tool];
+  const showAt = hover && (tool === "draw" ? hover.target : hover.cell);
+
   return (
     <>
-      <OrbitControls makeDefault target={centre} />
-      <gridHelper args={[60, 60, "#888", "#ccc"]} position={[0, -1.5, 0]} />
+      <OrbitControls makeDefault target={centre} mouseButtons={mouseButtons} />
+      {/* build grid: lines on cell edges, under the layer new blocks go in open space */}
+      <gridHelper args={[60, 60, "#7c8794", "#c3cad1"]} position={[0.5, layer - 0.5, 0.5]} />
       <Physics paused>
         {blocks.map((b) => (
           <Block
@@ -305,19 +287,9 @@ export default function LevelEditor() {
             hasCoin={b[5]}
           />
         ))}
-        {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
-        {blocks.filter((b) => b[6]?.drop).map((b) => (
-          <mesh key={`drop:${cellKey(b)}`} position={[b[0], b[1] + 0.68, b[2]]} geometry={crateMarker} material={b[6].drop === "gun" ? crateGunMaterial : crateAmmoMaterial} />
-        ))}
       </Physics>
 
-      <instancedMesh
-        ref={pick}
-        args={[unitBox, pickMaterial, 4096]}
-        onPointerMove={onMove}
-        onPointerOut={() => setHover(null)}
-        onClick={onClick}
-      />
+      <instancedMesh ref={pick} args={[unitBox, pickMaterial, 4096]} />
 
       {/* start marker: the ball starts here, facing -z */}
       <mesh position={[START[0], START[1] + 0.9, START[2]]}>
@@ -329,21 +301,15 @@ export default function LevelEditor() {
         <meshBasicMaterial color="#2ecc71" />
       </mesh>
 
-      {hover && (
+      {showAt && (
         <>
-          {/* where a click adds a block */}
-          <mesh position={hover.target}>
+          <mesh position={showAt}>
             <boxGeometry args={[1.02, 1.02, 1.02]} />
-            <meshBasicMaterial color="#38bdf8" transparent opacity={0.25} depthWrite={false} />
+            <meshBasicMaterial color={color} transparent opacity={tool === "erase" ? 0.35 : 0.25} depthWrite={false} />
           </mesh>
-          <lineSegments position={hover.target}>
-            <edgesGeometry args={[new THREE.BoxGeometry(1.02, 1.02, 1.02)]} />
-            <lineBasicMaterial color="#0ea5e9" />
-          </lineSegments>
-          {/* the face pointed at */}
-          <lineSegments position={hover.cell}>
-            <edgesGeometry args={[new THREE.BoxGeometry(1.04, 1.04, 1.04)]} />
-            <lineBasicMaterial color="#ffffff" />
+          <lineSegments position={showAt}>
+            <edgesGeometry args={[new THREE.BoxGeometry(1.03, 1.03, 1.03)]} />
+            <lineBasicMaterial color={color} />
           </lineSegments>
         </>
       )}
@@ -353,6 +319,10 @@ export default function LevelEditor() {
           <lineBasicMaterial color={linking ? "#a855f7" : "#facc15"} />
         </lineSegments>
       )}
+      {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
+      {blocks.filter((b) => b[6]?.drop).map((b) => (
+        <mesh key={`drop:${cellKey(b)}`} position={[b[0], b[1] + 0.68, b[2]]} geometry={crateMarker} material={b[6].drop === "gun" ? crateGunMaterial : crateAmmoMaterial} />
+      ))}
       {links.map(([a, b], i) => (
         <Line key={i} points={[a, [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 2, (a[2] + b[2]) / 2], b]} color="#a855f7" lineWidth={2} dashed dashSize={0.3} gapSize={0.2} />
       ))}
