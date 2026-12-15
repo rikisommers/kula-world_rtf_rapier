@@ -10,9 +10,11 @@ import Background from "./Background.jsx";
 import { Environment } from '@react-three/drei'
 import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import { useControls } from "leva";
+import { LEVELS } from "./levels/index.js";
 
 
 export default function Level({
+  levelId = "test",
   count,
   seed = 0,
   types = [Block],
@@ -39,7 +41,7 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
      const gravityDirection = useGame((state) => state.gravityDirection);
 
 
-  const positions = [
+  const testPositions = [
 
     [0, -1, -4, "cube",'e', true], 
     // mud strip on the main path: slide from -5 to the solid tile at -8
@@ -330,10 +332,13 @@ const { defaultBlock } = useControls("blocks", {
   },
 });
 
+// The chosen level's blocks (src/levels), or the original test level
+const positions = LEVELS[levelId]?.blocks ?? testPositions;
+
 // Level with the default block applied, so physics (mud) and visuals agree.
 const levelPositions = useMemo(
   () => positions.map((p) => (p[4] === "c" ? [...p.slice(0, 4), defaultBlock, ...p.slice(5)] : p)),
-  [defaultBlock] // eslint-disable-line react-hooks/exhaustive-deps
+  [defaultBlock, levelId] // eslint-disable-line react-hooks/exhaustive-deps
 );
 
 
