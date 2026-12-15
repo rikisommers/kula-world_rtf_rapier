@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { useMemo, useState, useRef, useEffect, Suspense } from "react";
 import Block from "./Block";
 import Player from "./Player";
+import LongGrass from "./LongGrass.jsx";
 import useGame from "./stores/useGame.jsx";
 import { Physics } from "@react-three/rapier";
 import SceneInspector from "./sceneInspector.jsx";
@@ -159,6 +160,8 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [-7, -1, -1, "cube",'d'],
     [-7, -1, -2, "cube",'d'],
     [-7, -1, -3, "cube",'d', false, { dust: 0 }],
+    // long grass + flowers patch behind the start (turn round with S)
+    ...[-2, -1, 0, 1, 2].flatMap((x) => [1, 2, 3].map((z) => [x, -1, z, "cube", 'h'])),
 
     // end
     [-2, -1, 0, "cube",'f'],
@@ -322,6 +325,7 @@ const { defaultBlock } = useControls("blocks", {
       wood: "n",
       random: "r",
       warp: "v",
+      "long grass": "h",
     },
   },
 });
@@ -371,6 +375,7 @@ const levelPositions = useMemo(
         blocks={blocks}
         positions={levelPositions}
       />
+      <LongGrass positions={levelPositions} />
       <StatsGl />
 
 

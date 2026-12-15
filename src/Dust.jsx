@@ -11,30 +11,39 @@ const LIFE = 0.8; // seconds
 const vertexShader = /* glsl */ `
   attribute float aSize;
   attribute float aAlpha;
+  attribute vec3 aColor;
   varying float vAlpha;
+  varying vec3 vColor;
   void main() {
     vAlpha = aAlpha;
+    vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_PointSize = aSize * (420.0 / -mv.z);
     gl_Position = projectionMatrix * mv;
   }
 `;
 const fragmentShader = /* glsl */ `
-  uniform vec3 uColor;
   varying float vAlpha;
+  varying vec3 vColor;
   void main() {
     float r = length(gl_PointCoord - 0.5) * 2.0;
     float a = (1.0 - smoothstep(0.2, 1.0, r)) * vAlpha;
     if (a < 0.01) discard;
-    gl_FragColor = vec4(uColor, a);
+    gl_FragColor = vec4(vColor, a);
   }
 `;
 
 const _tan1 = new THREE.Vector3();
 const _tan2 = new THREE.Vector3();
 
-const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
-  const { points, pos, vel, age, size, alpha } = useMemo(() => {
+const _col = new THREE.Color();
+let newColors = false; // colour attribute needs uploading
+const DEFAULT_LOOK = { density: 1, size: 1, color: "#c9ad84" };
+
+// Each puff carries its own look (colour, particle size, particles per puff),
+// so dirt, sand etc. share the one pool but look different.
+const Dust = forwardRef(function Dust(_, ref) {
+  const { points, pos, vel, age, size, alpha, colors, scale } = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(POOL * 3);
     const size = new Float32Array(POOL);
@@ -42,8 +51,9 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aSize", new THREE.BufferAttribute(size, 1));
     geo.setAttribute("aAlpha", new THREE.BufferAttribute(alpha, 1));
+    const colors = new Float32Array(POOL * 3);
+    geo.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(color) } },
       vertexShader,
       fragmentShader,
       transparent: true,
@@ -56,17 +66,22 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
       pos,
       size,
       alpha,
+      colors,
+      scale: new Float32Array(POOL).fill(1),
       vel: new Float32Array(POOL * 3),
       age: new Float32Array(POOL).fill(LIFE), // all dead
     };
-  }, [color]);
+  }, []);
 
   const next = useRef(0); // next pool slot to reuse
 
-  // puff(point, up axis, amount 0..2, optional direction to throw it)
+  // puff(point, up axis, amount 0..2, optional direction to throw it,
+  //      optional look { density, size, color })
   useImperativeHandle(ref, () => ({
-    puff(at, up, amount = 1, back = null) {
-      const n = Math.round(12 * amount);
+    puff(at, up, amount = 1, back = null, lookIn = null) {
+      const look = { ...DEFAULT_LOOK, ...lookIn };
+      const n = Math.round(12 * amount * look.density);
+      _col.set(look.color);
       if (n <= 0) return;
       _tan1.set(1, 0, 0);
       if (Math.abs(up.x) > 0.9) _tan1.set(0, 0, 1);
@@ -85,7 +100,12 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
         vel[i * 3] = _tan1.x * dx + _tan2.x * dz + up.x * dy + (back ? back.x * bk : 0);
         vel[i * 3 + 1] = _tan1.y * dx + _tan2.y * dz + up.y * dy + (back ? back.y * bk : 0);
         vel[i * 3 + 2] = _tan1.z * dx + _tan2.z * dz + up.z * dy + (back ? back.z * bk : 0);
+        colors[i * 3] = _col.r;
+        colors[i * 3 + 1] = _col.g;
+        colors[i * 3 + 2] = _col.b;
+        scale[i] = look.size;
         age[i] = 0;
+        newColors = true;
       }
     },
   }));
@@ -109,7 +129,7 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
         pos[i * 3 + c] += vel[i * 3 + c] * dt;
         vel[i * 3 + c] *= drag;
       }
-      size[i] = 0.45 + t * 1.1;
+      size[i] = (0.45 + t * 1.1) * scale[i];
       alpha[i] = 0.9 * (1 - t) * Math.min(1, t * 8);
     }
     points.visible = live;
@@ -118,6 +138,10 @@ const Dust = forwardRef(function Dust({ color = "#c9ad84" }, ref) {
     g.attributes.position.needsUpdate = true;
     g.attributes.aSize.needsUpdate = true;
     g.attributes.aAlpha.needsUpdate = true;
+    if (newColors) {
+      g.attributes.aColor.needsUpdate = true;
+      newColors = false;
+    }
   });
 
   return <primitive object={points} />;
