@@ -9,8 +9,9 @@ import useGame, { playerTracker } from "./stores/useGame.jsx";
 // Weapon (issue #29): once a supply crate has given the rifle (#30), the ball
 // wears a Rambo headband and carries an AK on its right side. F fires one
 // round straight ahead along the ball's facing; the first block in the line
-// takes the hit. Brick and thin-ice blocks break after `shotsToBreak` hits
-// (Leva "weapon"), and bring down the breakable blocks stacked above them;
+// takes the hit. Brick blocks break after `shotsToBreak` hits, thin ice after
+// `shotsThinIce` (Leva "weapon"), and bring down the breakable blocks stacked
+// above them;
 // anything else sparks.
 // Drawn, the rifle sits in front of the ball like a first-person view and
 // fires straight ahead; rolling forward tilts it left and up. Hold F for
@@ -32,7 +33,8 @@ const DROP_KEY = "KeyG";
 // Tuning, edited live from the "weapon" Leva folder
 const W = {
   range: 10, // tiles
-  shotsToBreak: 3, // hits a brick / thin-ice block takes before it breaks
+  shotsToBreak: 3, // hits a brick block takes before it breaks
+  shotsThinIce: 1, // ...and a thin-ice block
   cooldown: 0.11, // seconds between shots (held F fires at this rate)
   gunScale: 1.5, // bigger than life so it reads in the game camera
   // in hand: in front of the ball, right of centre, first-person style
@@ -260,7 +262,8 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     tiltShift: { value: W.tiltShift, min: 0, max: 0.3, step: 0.005, label: "moving: shift in" },
     bob: { value: W.bob, min: 0, max: 0.08, step: 0.002, label: "moving: bob" },
     range: { value: W.range, min: 1, max: 30, step: 1, label: "range (tiles)" },
-    shotsToBreak: { value: W.shotsToBreak, min: 1, max: 12, step: 1, label: "shots to break" },
+    shotsToBreak: { value: W.shotsToBreak, min: 1, max: 12, step: 1, label: "shots: brick" },
+    shotsThinIce: { value: W.shotsThinIce, min: 1, max: 12, step: 1, label: "shots: thin ice" },
     cooldown: { value: W.cooldown, min: 0.05, max: 1.5, step: 0.01, label: "fire delay (s)" },
     sway: { value: W.sway, min: 0, max: 3, step: 0.05, label: "headband sway" },
     trail: { value: W.trail, min: 0, max: 3, step: 0.05, label: "headband trail" },
@@ -384,7 +387,8 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     if (BREAKABLE[mat]) {
       const key = (c) => `${c.x},${c.y},${c.z}`;
       state.hitBlock(key(hit));
-      if (useGame.getState().blockHits[key(hit)] < W.shotsToBreak) {
+      const needed = mat === "a" ? W.shotsThinIce : W.shotsToBreak;
+      if (useGame.getState().blockHits[key(hit)] < needed) {
         fx.current?.sparks(to, fwd.clone().negate()); // chipped, still standing
         return;
       }
