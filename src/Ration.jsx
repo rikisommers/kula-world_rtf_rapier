@@ -18,12 +18,31 @@ const REACH = 0.55;
 const TOP = 0.5; // block top, in the block's local space
 
 const NODE = { can: "ration_can", pouch: "ration_pouch", cigs: "ration_cigs", joint: "ration_joint" };
-// Lie each item the way it would sit on the ground
+// Each ration floats over its block like a coin and turns slowly.
+// POSE turns the item to face the camera nicely; SIZE scales it.
 const POSE = {
-  can: [0, 0, 0], // stands on its end
-  pouch: [-Math.PI / 2, 0, 0.3], // flat on its back
-  cigs: [-Math.PI / 2, 0, -0.4], // pack lying face up
-  joint: [0, 0.9, 0], // already lying down
+  can: [0, 0, 0], // upright tin
+  pouch: [0, 0, 0], // pouch stands on its gusset
+  cigs: [0, 0, 0], // pack upright, Gamel face out
+  joint: [0, 0, Math.PI / 2], // stood on its crutch, ember up
+};
+const SIZE = { can: 1.25, pouch: 1.15, cigs: 1.3, joint: 1.8 };
+const FLOAT = 0.55; // item centre above the block top
+const SPIN = 0.7; // radians per second
+const BOB = 0.05; // up-and-down drift
+
+// Wrap the item so it is centred on its own middle (it spins about itself)
+const centred = (obj, kind) => {
+  const inner = new THREE.Group();
+  inner.add(obj);
+  inner.rotation.set(...POSE[kind]);
+  inner.scale.setScalar(SIZE[kind]);
+  const outer = new THREE.Group();
+  outer.add(inner);
+  outer.updateMatrixWorld(true);
+  const c = new THREE.Box3().setFromObject(outer).getCenter(new THREE.Vector3());
+  inner.position.sub(c);
+  return outer;
 };
 
 const prepare = (obj, kind) => {
@@ -58,7 +77,7 @@ const eat = (kind) => {
 
 export default function Ration({ kind, position }) {
   const { scene } = useGLTF(URL);
-  const obj = useMemo(() => prepare(scene.getObjectByName(NODE[kind]), kind), [scene, kind]);
+  const obj = useMemo(() => centred(prepare(scene.getObjectByName(NODE[kind]), kind), kind), [scene, kind]);
   const seed = useGame((s) => s.blocksSeed);
   const item = useRef();
   const ember = useRef();
@@ -75,7 +94,12 @@ export default function Ration({ kind, position }) {
     if (item.current) item.current.scale.setScalar(1);
   }, [seed]);
 
-  useFrame(({ clock }) => {
+  const phase = useMemo(() => (position[0] * 1.7 + position[2] * 2.3) % (Math.PI * 2), [position]);
+  useFrame(({ clock }, dt) => {
+    if (item.current && !taken.current) {
+      item.current.rotation.y += dt * SPIN;
+      item.current.position.y = Math.sin(clock.elapsedTime * 1.6 + phase) * BOB;
+    }
     if (ember.current) ember.current.emissiveIntensity = 4 + Math.sin(clock.elapsedTime * 3.1) * 1.5 + Math.sin(clock.elapsedTime * 7.7);
     if (taken.current || !ballOn(position, REACH)) return;
     taken.current = true;
@@ -88,12 +112,12 @@ export default function Ration({ kind, position }) {
   });
 
   return (
-    <group position={[0, TOP, 0]}>
-      <group ref={item} rotation={POSE[kind]}>
+    <group position={[0, TOP + FLOAT, 0]}>
+      <group ref={item}>
         <primitive object={obj} />
       </group>
       {label && (
-        <Html center position={[0, 0.9, 0]} style={{ pointerEvents: "none" }}>
+        <Html center position={[0, 0.45, 0]} style={{ pointerEvents: "none" }}>
           <div className="pickup-score pickup-ration">
             {RATIONS[kind].label}
             <br />
