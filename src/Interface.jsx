@@ -153,6 +153,23 @@ function Prizes() {
   );
 }
 
+// Rounds left (issues #29, #30): shown once a supply crate has been opened
+function Ammo() {
+  const gun = useGame((state) => state.gun);
+  const ammo = useGame((state) => state.ammo);
+  const [bump, setBump] = useState(0);
+  useEffect(() => setBump((b) => b + 1), [ammo]);
+  if (!gun && ammo === 0) return null;
+  return (
+    <Panel label={gun ? "Rifle" : "Ammo"} className={`hud-ammo ${ammo === 0 ? "empty" : ""}`}>
+      <div key={bump} className="hud-value big hud-pop">
+        {pad(ammo, 2)}
+        <span className="hud-dim"> rds</span>
+      </div>
+    </Panel>
+  );
+}
+
 // Top-down map of the level around the player, redrawn every frame.
 function Map() {
   const canvas = useRef();
@@ -181,13 +198,14 @@ function Map() {
       }
 
       // blocks: brighter when on the player's level
-      for (const [bx, by, bz, type] of blocks) {
+      for (const [bx, by, bz, type, , , opts] of blocks) {
         const sx = size / 2 + (bx - px) * cell;
         const sy = size / 2 + (bz - pz) * cell;
         if (sx < -cell || sy < -cell || sx > size + cell || sy > size + cell) continue;
         const near = Math.abs(by + 1 - py) < 0.5;
         ctx.fillStyle =
-          type === "key" ? "rgba(234, 88, 12, 0.95)"
+          opts?.drop ? "rgba(176, 138, 82, 0.95)"
+          : type === "key" ? "rgba(234, 88, 12, 0.95)"
           : type === "end" ? "rgba(250, 204, 21, 0.95)"
           : near ? "rgba(13, 148, 136, 0.75)" : "rgba(13, 148, 136, 0.25)";
         ctx.fillRect(sx - cell / 2 + 1, sy - cell / 2 + 1, cell - 2, cell - 2);
@@ -230,6 +248,7 @@ export default function Interface() {
         <PlayerSelect />
       </div>
       <div className="hud-bottom-left">
+        <Ammo />
         <Secrets />
       </div>
       <div className="hud-bottom-center">

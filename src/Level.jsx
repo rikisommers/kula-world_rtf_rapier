@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { useMemo, useState, useRef, useEffect, Suspense } from "react";
 import Block from "./Block";
 import Player from "./Player";
+import { DropControls } from "./SupplyDrop.jsx";
 import LongGrass from "./LongGrass.jsx";
 import useGame from "./stores/useGame.jsx";
 import { Physics } from "@react-three/rapier";
@@ -374,6 +375,7 @@ const levelPositions = useMemo(
     <Physics debug={true} gravity={gravityDirection} shadows>
 
       <SceneInspector levelRef={level} />
+      <DropControls />
 
       <Player
         objects={meshObjectsRef.current}
@@ -400,6 +402,7 @@ const levelPositions = useMemo(
               material={position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}
+              options={position[6]}
             />
         ))}
       </group>

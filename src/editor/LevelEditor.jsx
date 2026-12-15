@@ -74,6 +74,9 @@ const download = (name, text) => {
 };
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const crateMarker = new THREE.BoxGeometry(0.5, 0.35, 0.42);
+const crateGunMaterial = new THREE.MeshStandardMaterial({ color: "#a9835a", roughness: 0.9 });
+const crateAmmoMaterial = new THREE.MeshStandardMaterial({ color: "#8f7a4e", roughness: 0.9 });
 const pickMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 const _m = new THREE.Matrix4();
 
@@ -146,6 +149,8 @@ export default function LevelEditor() {
     coin: button(() => ed().selected && ed().toggleCoin(ed().selected)),
     key: button(() => ed().selected && ed().toggleType(ed().selected, "key")),
     end: button(() => ed().selected && ed().toggleType(ed().selected, "end")),
+    "gun drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "gun")),
+    "ammo drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "ammo")),
     "make start": button(() => ed().selected && ed().setStart(ed().selected)),
     "paint selected": button(() => ed().selected && ed().paint(ed().selected, values.current.palette)),
     "link warp…": button(() => {
@@ -198,7 +203,7 @@ export default function LevelEditor() {
       selected: linking
         ? "linking: alt-click the other warp"
         : b
-        ? `${b.slice(0, 3).join(", ")} ${NAME[b[4]] ?? b[4]}${b[3] !== "cube" ? ` · ${b[3]}` : ""}${b[5] ? " · coin" : ""}${b[6]?.warpTo ? ` → ${b[6].warpTo.join(",")}` : ""}`
+        ? `${b.slice(0, 3).join(", ")} ${NAME[b[4]] ?? b[4]}${b[3] !== "cube" ? ` · ${b[3]}` : ""}${b[5] ? " · coin" : ""}${b[6]?.warpTo ? ` → ${b[6].warpTo.join(",")}` : ""}${b[6]?.drop ? ` · ${b[6].drop} drop` : ""}`
         : "alt-click a block",
     });
   }, [selBlock, linking]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -296,6 +301,10 @@ export default function LevelEditor() {
             material={b[4]}
             hasCoin={b[5]}
           />
+        ))}
+        {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
+        {blocks.filter((b) => b[6]?.drop).map((b) => (
+          <mesh key={`drop:${cellKey(b)}`} position={[b[0], b[1] + 0.68, b[2]]} geometry={crateMarker} material={b[6].drop === "gun" ? crateGunMaterial : crateAmmoMaterial} />
         ))}
       </Physics>
 
