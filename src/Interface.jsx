@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { H } from "./health.js";
 import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
 import LevelReview from "./LevelReview.jsx";
+import useEditor from "./editor/editorStore.js";
+import EditorToolbar from "./editor/EditorToolbar.jsx";
 
 // ------------------------------------------------------------------ panels
 
@@ -285,6 +287,10 @@ function Map() {
 export default function Interface() {
   const phase = useGame((state) => state.phase);
   const restart = useGame((state) => state.restart);
+  const editing = useEditor((state) => state.editing);
+
+  // Level editor (PR #33): artist tools instead of the game HUD
+  if (editing) return <EditorToolbar />;
 
   return (
     <div className="interface hud">

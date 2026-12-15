@@ -1,0 +1,92 @@
+// Aspects: things the editor's Aspect brush puts on a block (PR #33).
+// Each one says whether a block has it and sets or clears it. Click a block
+// to toggle; drag across blocks to give (or take) the same aspect along the
+// stroke. Feature branches add their own entries to ASPECTS.
+import useEditor, { cellKey, START } from "./editorStore.js";
+
+const ed = useEditor.getState;
+const find = (cell) => ed().blocks.find((b) => cellKey(b) === cell.join(","));
+
+// an aspect stored as an option on the block (7th field): { [name]: value }
+export const optionAspect = (id, label, icon, group, name, value) => ({
+  id,
+  label,
+  icon,
+  group,
+  has: (b) => b?.[6]?.[name] === value,
+  set: (cell, on) => {
+    const b = find(cell);
+    if (b && (b[6]?.[name] === value) !== on) ed().toggleOption(cell, name, value);
+  },
+});
+
+export const ASPECTS = [
+  {
+    id: "coin",
+    label: "Coin",
+    icon: "●",
+    group: "Pickups",
+    has: (b) => !!b?.[5],
+    set: (cell, on) => {
+      const b = find(cell);
+      if (b && !!b[5] !== on) ed().toggleCoin(cell);
+    },
+  },
+  {
+    id: "key",
+    label: "Key",
+    icon: "⚷",
+    group: "Pickups",
+    has: (b) => b?.[3] === "key",
+    set: (cell, on) => {
+      const b = find(cell);
+      if (b && (b[3] === "key") !== on) ed().toggleType(cell, "key");
+    },
+  },
+  {
+    id: "end",
+    label: "End",
+    icon: "⚑",
+    group: "Level",
+    has: (b) => b?.[3] === "end",
+    set: (cell, on) => {
+      const b = find(cell);
+      if (b && (b[3] === "end") !== on) ed().toggleType(cell, "end");
+    },
+  },
+  {
+    id: "start",
+    label: "Start",
+    icon: "▶",
+    group: "Level",
+    single: true, // a click moves it; no strokes
+    has: (b) => !!b && cellKey(b) === START.join(","),
+    set: (cell, on) => on && ed().setStart(cell),
+  },
+  {
+    id: "warp",
+    label: "Warp link",
+    icon: "⇄",
+    group: "Level",
+    single: true,
+    hint: "click a warp block, then its partner",
+    has: (b) => !!b?.[6]?.warpTo,
+    set: (cell) => {
+      const b = find(cell);
+      if (b?.[4] !== "v") return;
+      const { linking } = ed();
+      if (linking && linking.join() !== cell.join()) ed().link(linking, cell);
+      else useEditor.setState({ linking: cell, selected: cell });
+    },
+  },
+  // supply drops (#30): a drone flies a crate in when the ball comes near
+  optionAspect("gunDrop", "Gun drop", "⌖", "Drops", "drop", "gun"),
+  optionAspect("ammoDrop", "Ammo drop", "▤", "Drops", "drop", "ammo"),
+  // rations (#31): health, time and effects, floating over the block
+  optionAspect("can", "Can", "◍", "Rations", "ration", "can"),
+  optionAspect("pouch", "Pouch", "▭", "Rations", "ration", "pouch"),
+  optionAspect("cigs", "Cigs", "≡", "Rations", "ration", "cigs"),
+  optionAspect("joint", "Joint", "⁄", "Rations", "ration", "joint"),
+];
+
+export const aspectById = (id) => ASPECTS.find((a) => a.id === id);
