@@ -34,6 +34,8 @@ const _m = new THREE.Matrix4();
 const crateMarker = new THREE.BoxGeometry(0.5, 0.35, 0.42);
 const crateGunMaterial = new THREE.MeshStandardMaterial({ color: "#a9835a", roughness: 0.9 });
 const crateAmmoMaterial = new THREE.MeshStandardMaterial({ color: "#8f7a4e", roughness: 0.9 });
+const rationMarker = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16);
+const rationMaterial = new THREE.MeshStandardMaterial({ color: "#6b6a3a", roughness: 0.7, metalness: 0.3 });
 
 const TOOL_COLOR = { draw: "#38bdf8", erase: "#ef4444", paint: "#f59e0b", aspect: "#a855f7", select: "#facc15" };
 export const TOOL_KEYS = { KeyV: "select", KeyB: "draw", KeyE: "erase", KeyG: "paint", KeyA: "aspect" };
@@ -322,6 +324,10 @@ export default function LevelEditor() {
       {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
       {blocks.filter((b) => b[6]?.drop).map((b) => (
         <mesh key={`drop:${cellKey(b)}`} position={[b[0], b[1] + 0.68, b[2]]} geometry={crateMarker} material={b[6].drop === "gun" ? crateGunMaterial : crateAmmoMaterial} />
+      ))}
+      {/* ration blocks: a small khaki marker (the real item shows in play) */}
+      {blocks.filter((b) => b[6]?.ration).map((b) => (
+        <mesh key={`ration:${cellKey(b)}`} position={[b[0], b[1] + 0.7, b[2]]} geometry={rationMarker} material={rationMaterial} />
       ))}
       {links.map(([a, b], i) => (
         <Line key={i} points={[a, [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 2, (a[2] + b[2]) / 2], b]} color="#a855f7" lineWidth={2} dashed dashSize={0.3} gapSize={0.2} />

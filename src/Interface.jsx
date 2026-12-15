@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { H } from "./health.js";
 import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
 import LevelReview from "./LevelReview.jsx";
 import useEditor from "./editor/editorStore.js";
@@ -22,6 +23,14 @@ const pad = (n, width) => String(n).padStart(width, "0");
 function Timer() {
   const phase = useGame((state) => state.phase);
   const [left, setLeft] = useState(ROUND_SECONDS);
+  // rations put seconds back on the clock (#31)
+  const timeAdded = useGame((state) => state.timeAdded);
+  const lastAdded = useRef(0);
+  useEffect(() => {
+    const d = timeAdded - lastAdded.current;
+    lastAdded.current = timeAdded;
+    if (d > 0) setLeft((s) => s + d);
+  }, [timeAdded]);
 
   useEffect(() => {
     if (phase === "ready") setLeft(ROUND_SECONDS);
@@ -155,6 +164,44 @@ function Prizes() {
   );
 }
 
+// Health bar and active ration effects (issue #31), plus the red vignette
+// that pulses at critical health and flashes when the ball is hurt
+function Health() {
+  const health = useGame((state) => state.health);
+  const effects = useGame((state) => state.effects);
+  const hitAt = useGame((state) => state.hitAt);
+  const [, tick] = useState(0);
+  const [hit, setHit] = useState(false);
+  useEffect(() => {
+    if (!hitAt) return;
+    setHit(true);
+    const id = setTimeout(() => setHit(false), 120);
+    return () => clearTimeout(id);
+  }, [hitAt]);
+  // count the effects down once a second
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const t = performance.now() / 1000;
+  const active = Object.entries(effects).filter(([, until]) => until > t);
+  const state = health < H.critical ? "critical" : health < H.weak ? "weak" : "";
+  return (
+    <>
+      <div className={`hud-vignette ${state === "critical" ? "critical" : ""} ${hit ? "hit" : ""}`} />
+      <Panel label="Health" className={`hud-health ${state}`}>
+        <div className="hud-value big">{pad(Math.round(health), 3)}</div>
+        <div className="bar"><div className="fill" style={{ width: `${health}%` }} /></div>
+        {active.length > 0 && (
+          <div className="effects">
+            {active.map(([name, until]) => `${name === "steady" ? "STEADY" : "HIGH"} ${Math.ceil(until - t)}s`).join(" · ")}
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+}
+
 // Rounds left (issues #29, #30): shown once a supply crate has been opened
 function Ammo() {
   const gun = useGame((state) => state.gun);
@@ -254,6 +301,7 @@ export default function Interface() {
         <PlayerSelect />
       </div>
       <div className="hud-bottom-left">
+        <Health />
         <Ammo />
         <Secrets />
       </div>

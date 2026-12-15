@@ -10,6 +10,7 @@ import { useAudioControls } from "./Audio.jsx";
 import { useControls, button } from "leva";
 import Dust from "./Dust.jsx";
 import { WeaponGear, WeaponFX } from "./Weapon.jsx";
+import { H, healthPace, healthWobble, healthSway, effectOn } from "./health.js";
 import WarpTunnel from "./WarpTunnel.jsx";
 import DeathFX from "./DeathFX.jsx";
 import Explosion from "./Explosion.jsx";
@@ -581,9 +582,17 @@ export default function Player({ positions }) {
   //   pit:    it drops through the lid onto the stakes, then sags
   //   mine-click: frozen on the plate (the mine then calls "blast")
   //   blast:  thrown up and shredded in the fireball
+  const graceUntil = useRef(0);
   const die = (kind) => {
     if (kind === "blast") return blastDeath();
     if (dying.current) return;
+    // Health (#31): spikes and pits hurt; the ball dies only when it runs out
+    if (H.damage[kind] !== undefined) {
+      const t = performance.now() / 1000;
+      if (t < graceUntil.current) return;
+      graceUntil.current = t + H.grace;
+      if (useGame.getState().hurt(H.damage[kind]) > 0) return survive(kind);
+    }
     dying.current = true;
     timeline.current?.kill();
     clearTimeout(pendingJump.current);
@@ -621,6 +630,62 @@ export default function Player({ positions }) {
     tl.call(() => {
       restart();
       reset();
+    });
+  };
+  // Hurt but alive: spikes jab and the ball rolls on; a pit drops it onto the
+  // stakes and it scrambles back out to the tile it came from
+  const survive = (kind) => {
+    const g = group.current;
+    const { up, fwd } = axesOf(g.quaternion);
+    shake.current = 0.06;
+    fx.current?.blood(g.position.clone(), up, 0.25);
+    if (kind !== "pit") {
+      const k = squash.current;
+      if (k) gsap.fromTo(k.rotation, { z: 0.12 }, { z: 0, duration: 0.3, ease: "elastic.out(1, 0.3)" });
+      return;
+    }
+    // where to climb out to: back the way it came, else any open neighbour
+    const cell = g.position.clone().round();
+    const right = new THREE.Vector3().crossVectors(fwd, up);
+    const exits = [fwd.clone().negate(), right, right.clone().negate(), fwd.clone()]
+      .map((d) => cell.clone().add(d))
+      .filter((c) => hasBlock(c.clone().sub(up)) && !hasBlock(c));
+    if (!exits.length) {
+      useGame.setState({ health: 0 });
+      graceUntil.current = 0;
+      return die(kind);
+    }
+    dying.current = true; // no input while it's in the pit
+    timeline.current?.kill();
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
+    queued.current = null;
+    rollTo.current = null;
+    busy.current = true;
+    const out = exits[0];
+    const down = cell.clone().addScaledVector(up, -0.45);
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    tl.to(g.position, { x: down.x, y: down.y, z: down.z, duration: 0.34, ease: "power2.in" });
+    tl.call(playPop);
+    tl.to(sq, { s: 0.75, duration: 0.12, ease: "power2.out", onUpdate: applySquash });
+    tl.to(sq, { s: 1, duration: 0.3, ease: "elastic.out(1, 0.4)", onUpdate: applySquash });
+    // hop up and out
+    const arc = { t: 0 };
+    const from = down.clone();
+    tl.to(arc, {
+      t: 1,
+      duration: 0.45,
+      ease: "power1.inOut",
+      onUpdate: () => {
+        g.position.lerpVectors(from, out, arc.t).addScaledVector(up, Math.sin(arc.t * Math.PI) * 0.9);
+      },
+    }, "+=0.35");
+    tl.call(() => {
+      snapToGrid(g);
+      dying.current = false;
+      busy.current = false;
+      timeline.current = null;
     });
   };
   const blastDeath = () => {
@@ -662,10 +727,11 @@ export default function Player({ positions }) {
       .setFromAxisAngle(axesOf(q0).up, angle)
       .multiply(q0);
     const s = { t: 0 };
+    const high = effectOn("high"); // the joint: loose, overshooting turns (#31)
     begin().to(s, {
       t: 1,
-      duration: TURN_TIME,
-      ease: "power1.inOut",
+      duration: TURN_TIME * healthPace() * (high ? 1.8 : 1),
+      ease: high ? "back.out(3.5)" : "power1.inOut",
       onUpdate: () => g.quaternion.slerpQuaternions(q0, q1, s.t),
     });
   };
@@ -684,7 +750,8 @@ export default function Player({ positions }) {
       return;
     }
     const { forward, run } = getKeys();
-    const pace = run ? 1 / (RUN_SPEED * physicsOf().runSpeed) : 1; // shorter tweens while running
+    // shorter tweens while running; longer when hurt (#31)
+    const pace = (run ? 1 / (RUN_SPEED * physicsOf().runSpeed) : 1) * healthPace();
     const ease = forward ? "none" : "power1.inOut"; // no slow-down between held steps
 
     const tl = begin();
@@ -1207,6 +1274,24 @@ export default function Player({ positions }) {
       state.camera.position.y += (Math.random() - 0.5) * shake.current;
       state.camera.position.z += (Math.random() - 0.5) * shake.current;
       shake.current *= Math.exp(-dt * 7);
+    }
+
+    // Health (#31): a wobble when weak, camera sway when critical, and a
+    // wavy, drifting camera while high
+    const t = state.clock.elapsedTime;
+    const wob = healthWobble();
+    if (squash.current && !dying.current && wob > 0) squash.current.rotation.z = Math.sin(t * 5.3) * wob;
+    else if (squash.current && !dying.current && squash.current.rotation.z !== 0 && wob === 0 && !gsap.isTweening(squash.current.rotation)) squash.current.rotation.z *= 0.9;
+    const sway = healthSway() + (effectOn("high") ? 0.09 : 0);
+    if (sway > 0) {
+      state.camera.position.x += Math.sin(t * 0.9) * sway * 2.5;
+      state.camera.position.y += Math.sin(t * 1.3 + 1) * sway * 1.5;
+      state.camera.rotateZ(Math.sin(t * 0.7) * sway * 1.6);
+    }
+    const fovWave = effectOn("high") ? Math.sin(t * 1.7) * 6 : 0;
+    if (Math.abs(state.camera.fov - (C.fov + fovWave)) > 0.01) {
+      state.camera.fov = C.fov + fovWave;
+      state.camera.updateProjectionMatrix();
     }
 
     // Blob shadow on the floor below, along the ball's own gravity
