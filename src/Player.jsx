@@ -1343,10 +1343,11 @@ export default function Player({ positions }) {
               </mesh>
             )}
           </group>
-        </group>
-        {/* headband + rifle ride with the ball but don't roll with it (issue #29) */}
-        <group ref={gear}>
-          <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
+          {/* headband + rifle ride with the ball and squash with it, but
+              don't roll with it (issue #29) */}
+          <group ref={gear}>
+            <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
+          </group>
         </group>
         <Transporter ref={transporter} />
       </group>

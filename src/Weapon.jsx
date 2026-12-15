@@ -10,6 +10,9 @@ import useGame, { playerTracker } from "./stores/useGame.jsx";
 // wears a Rambo headband and carries an AK on its right side. F fires one
 // round straight ahead along the ball's facing; the first block in the line
 // takes the hit. Brick and thin-ice blocks break; anything else sparks.
+// Drawn, the rifle sits in front of the ball like a first-person view and
+// fires straight ahead; rolling forward tilts it left and up. Hold F for
+// automatic fire.
 // H holsters the rifle (slung on the ball's back, can't fire); G drops it on
 // the block, and rolling back over it picks it up. With the rifle drawn the
 // camera comes in close behind the ball, near first person (WCAM).
@@ -27,16 +30,69 @@ const DROP_KEY = "KeyG";
 // Tuning, edited live from the "weapon" Leva folder
 const W = {
   range: 10, // tiles
-  cooldown: 0.18, // seconds between shots
+  cooldown: 0.11, // seconds between shots (held F fires at this rate)
   gunScale: 1.5, // bigger than life so it reads in the game camera
-  gunX: 0.62,
-  gunY: -0.06,
-  gunZ: -0.12,
+  // in hand: in front of the ball, right of centre, first-person style
+  gunX: 0.36,
+  gunY: 0.4,
+  gunZ: -0.28,
+  gunYaw: 0.14, // barrel angled in toward the middle of the view
+  tiltRoll: 0.16, // rolling forward: the rifle leans left (radians)...
+  tiltPitch: 0.1, // ...and lifts its barrel
+  tiltShift: 0.06, // ...and moves toward the middle
+  bob: 0.018, // bob while rolling
   sway: 1, // headband tail sway
   trail: 1, // how far the tails trail behind motion
   bandHeight: 1.7, // headband stretched taller on the head
   weave: 260, // cotton weave threads across the texture
   weaveDepth: 0.0035, // weave bump strength
+};
+
+// Muzzle flash: a hot core with soft spikes, drawn on a camera-facing quad
+const flashMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+  uniforms: { uSeed: { value: 0 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      // billboard: keep the quad's centre, face the camera
+      vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      float s = length(modelMatrix[0].xyz);
+      mv.xy += position.xy * s;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uSeed; varying vec2 vUv;
+    void main() {
+      vec2 p = vUv - 0.5;
+      float r = length(p) * 2.0;
+      float a = atan(p.y, p.x);
+      float spikes = pow(abs(sin(a * 3.5 + uSeed)), 6.0) * 0.8 + pow(abs(sin(a * 2.0 + uSeed * 1.7)), 12.0) * 0.6;
+      float core = smoothstep(0.45, 0.0, r);
+      float glow = smoothstep(1.0, 0.0, r / (0.35 + spikes));
+      vec3 col = mix(vec3(1.0, 0.55, 0.15), vec3(1.0, 0.95, 0.8), core);
+      gl_FragColor = vec4(col * 2.0, clamp(glow * 0.9 + core, 0.0, 1.0));
+    }`,
+});
+
+// Firing effects, edited live from the "weapon fx" Leva folder
+export const FX = {
+  flashSize: 0.38,
+  flashTime: 0.05,
+  tracerWidth: 0.025,
+  tracerTime: 0.08,
+  tracerColor: "#ffe2a0",
+  light: 6,
+  sparks: 10,
+  sparkSpread: 0.8,
+  recoil: 0.09, // kick back along the barrel
+  kick: 0.08, // barrel lift per shot (radians)
+  casings: true,
 };
 
 // Camera with the rifle drawn: close behind the ball, near first person.
@@ -192,9 +248,14 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
   const gun = useGame((s) => s.gun);
   const v = useControls("weapon", {
     gunScale: { value: W.gunScale, min: 0.5, max: 3, step: 0.05, label: "gun size" },
-    gunX: { value: W.gunX, min: 0.3, max: 1.2, step: 0.01, label: "gun side" },
-    gunY: { value: W.gunY, min: -0.5, max: 0.5, step: 0.01, label: "gun height" },
-    gunZ: { value: W.gunZ, min: -0.6, max: 0.6, step: 0.01, label: "gun fore/aft" },
+    gunX: { value: W.gunX, min: -0.8, max: 1.2, step: 0.01, label: "gun side" },
+    gunY: { value: W.gunY, min: -0.5, max: 1, step: 0.01, label: "gun height" },
+    gunZ: { value: W.gunZ, min: -1.2, max: 0.6, step: 0.01, label: "gun fore/aft" },
+    gunYaw: { value: W.gunYaw, min: -0.6, max: 0.6, step: 0.01, label: "gun angle in" },
+    tiltRoll: { value: W.tiltRoll, min: 0, max: 0.6, step: 0.01, label: "moving: lean left" },
+    tiltPitch: { value: W.tiltPitch, min: 0, max: 0.5, step: 0.01, label: "moving: barrel up" },
+    tiltShift: { value: W.tiltShift, min: 0, max: 0.3, step: 0.005, label: "moving: shift in" },
+    bob: { value: W.bob, min: 0, max: 0.08, step: 0.002, label: "moving: bob" },
     range: { value: W.range, min: 1, max: 30, step: 1, label: "range (tiles)" },
     cooldown: { value: W.cooldown, min: 0.05, max: 1.5, step: 0.01, label: "fire delay (s)" },
     sway: { value: W.sway, min: 0, max: 3, step: 0.05, label: "headband sway" },
@@ -210,6 +271,22 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     "fire (F)": button(() => fireRef.current?.()),
   });
   Object.assign(W, v);
+  Object.assign(
+    FX,
+    useControls("weapon fx", {
+      flashSize: { value: FX.flashSize, min: 0.05, max: 1.5, step: 0.01, label: "muzzle flash size" },
+      flashTime: { value: FX.flashTime, min: 0.01, max: 0.2, step: 0.005, label: "muzzle flash time" },
+      tracerWidth: { value: FX.tracerWidth, min: 0.003, max: 0.1, step: 0.001, label: "tracer width" },
+      tracerTime: { value: FX.tracerTime, min: 0.02, max: 0.4, step: 0.01, label: "tracer time" },
+      tracerColor: { value: FX.tracerColor, label: "tracer colour" },
+      light: { value: FX.light, min: 0, max: 20, step: 0.5, label: "flash light" },
+      sparks: { value: FX.sparks, min: 0, max: 40, step: 1, label: "impact sparks" },
+      sparkSpread: { value: FX.sparkSpread, min: 0.1, max: 2, step: 0.05, label: "spark spread" },
+      recoil: { value: FX.recoil, min: 0, max: 0.3, step: 0.005, label: "recoil" },
+      kick: { value: FX.kick, min: 0, max: 0.4, step: 0.01, label: "barrel kick" },
+      casings: { value: FX.casings, label: "eject casings" },
+    })
+  );
   tailUniforms.uSway.value = W.sway;
   tailUniforms.uTrail.value = W.trail;
   weaveUniforms.uWeave.value = W.weave;
@@ -226,6 +303,11 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
   const holstered = useGame((s) => s.holstered);
   const fireRef = useRef();
   const dropRef = useRef();
+  const trigger = useRef(false); // F held: automatic fire
+  const kickRef = useRef();
+  const tiltRef = useRef();
+  const port = useRef(); // ejection port, for casings
+  const move = useRef(0); // 0 still .. 1 rolling forward
   const gltf = useGLTF(URL);
   const parts = useMemo(
     () => ({
@@ -248,6 +330,7 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
   const _p = useMemo(() => new THREE.Vector3(), []);
   const _q = useMemo(() => new THREE.Quaternion(), []);
   const _v = useMemo(() => new THREE.Vector3(), []);
+  const _up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
 
   // gear pops on when the rifle is picked up
   useEffect(() => {
@@ -269,11 +352,14 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
       fx.current?.dryFire(from);
       return;
     }
-    // recoil + flash
-    gsap.fromTo(gunRef.current.position, { z: 0.09 }, { z: 0, duration: 0.16, ease: "power2.out" });
+    // recoil + kick + flash
+    gsap.fromTo(gunRef.current.position, { z: FX.recoil }, { z: 0, duration: Math.min(0.16, W.cooldown * 0.9), ease: "power2.out", overwrite: "auto" });
+    gsap.fromTo(kickRef.current.rotation, { x: FX.kick }, { x: 0, duration: Math.min(0.18, W.cooldown), ease: "power2.out", overwrite: "auto" });
     flash.current.visible = true;
-    flash.current.rotation.z = Math.random() * Math.PI;
-    gsap.delayedCall(0.05, () => flash.current && (flash.current.visible = false));
+    flash.current.scale.setScalar(FX.flashSize / 0.35);
+    flashMaterial.uniforms.uSeed.value = Math.random() * 6.28;
+    gsap.delayedCall(FX.flashTime, () => flash.current && (flash.current.visible = false));
+    if (FX.casings) fx.current?.casing(port.current.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 0.9, 0.3).applyQuaternion(_q));
     // first block in the line of fire
     const cell = _p.clone().round();
     let hit = null;
@@ -287,7 +373,8 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
     // the round hits the near face of the block, at the muzzle's height off the floor
     const to = hit ? hit.clone().addScaledVector(fwd, -0.5) : from.clone().addScaledVector(fwd, W.range);
     if (hit) to.add(from.clone().sub(_p).projectOnPlane(fwd));
-    fx.current?.shot(from, to);
+    // muzzle already past the face (right up against a wall): no tracer back
+    if (to.clone().sub(from).dot(fwd) > 0.05) fx.current?.shot(from, to);
     if (!hit) return;
     const mat = materialAt(hit);
     if (BREAKABLE[mat]) {
@@ -321,14 +408,26 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
       if (e.repeat || e.metaKey || e.ctrlKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName ?? "")) return;
       if (e.code === HOLSTER_KEY) useGame.getState().toggleHolster();
       else if (e.code === DROP_KEY) drop();
-      else if (FIRE_KEYS.includes(e.code)) fire();
+      else if (FIRE_KEYS.includes(e.code)) {
+        trigger.current = true;
+        fire();
+      }
     };
+    const onUp = (e) => FIRE_KEYS.includes(e.code) && (trigger.current = false);
+    const release = () => (trigger.current = false);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", release);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", release);
+    };
   });
 
   useFrame((state, dt) => {
     last.current.cool = Math.max(0, last.current.cool - dt);
+    if (trigger.current && last.current.cool <= 0) fire();
     tailUniforms.uTime.value = state.clock.elapsedTime;
     if (!root.current) return;
     // ball velocity, in the gear's frame, smoothed
@@ -354,7 +453,15 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
         _p.z *= minR / r;
       }
       pose.current.position.copy(_p);
-      pose.current.quaternion.identity().slerp(BACK_QUAT, h);
+      _q.setFromAxisAngle(_up, W.gunYaw).slerp(BACK_QUAT, h);
+      pose.current.quaternion.copy(_q);
+      // rolling forward: lean left, barrel up, bob (in hand only)
+      const fwdSpeed = Math.max(0, -tailUniforms.uVel.value.z);
+      move.current += (Math.min(1, fwdSpeed / 2.5) - move.current) * (1 - Math.exp(-dt * 6));
+      const k = move.current * (1 - h);
+      const t = state.clock.elapsedTime;
+      tiltRef.current.rotation.set(W.tiltPitch * k, 0, W.tiltRoll * k);
+      tiltRef.current.position.set(-W.tiltShift * k, Math.abs(Math.sin(t * 9)) * W.bob * k, 0);
       strap.current.scale.setScalar(Math.max(0.001, h));
       strap.current.visible = h > 0.02;
     }
@@ -378,16 +485,21 @@ export function WeaponGear({ fx, hasBlock, materialAt }) {
         </mesh>
         {/* the AK: on the right side, barrel forward, clear of the ball; or slung */}
         <group ref={pose} position={[W.gunX, W.gunY, W.gunZ]}>
+          <group ref={tiltRef}>
+          <group ref={kickRef}>
           <group ref={gunRef}>
             <group rotation={[0, Math.PI, 0]} scale={W.gunScale}>
               <primitive object={parts.ak} position={[0, 0, 0]} />
             </group>
+            <group ref={port} position={[0.03 * W.gunScale, 0.04 * W.gunScale, -0.02 * W.gunScale]} />
             <group ref={muzzle} position={[0, 0.05 * W.gunScale, -0.45 * W.gunScale]}>
               <mesh ref={flash} visible={false}>
                 <planeGeometry args={[0.35, 0.35]} />
-                <meshBasicMaterial color="#ffd27a" transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+                <primitive object={flashMaterial} attach="material" />
               </mesh>
             </group>
+          </group>
+          </group>
           </group>
         </group>
       </group>
@@ -436,7 +548,10 @@ export function DroppedGun() {
 const chunkGeometry = new THREE.BoxGeometry(0.16, 0.1, 0.12);
 const sparkGeometry = new THREE.OctahedronGeometry(0.035);
 const sparkMaterial = new THREE.MeshBasicMaterial({ color: "#ffcf6b", toneMapped: false });
-const tracerMaterial = new THREE.LineBasicMaterial({ color: "#ffe2a0", transparent: true, opacity: 0.9, toneMapped: false });
+const tracerGeometry = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2); // unit, along +Z
+const tracerMaterial = new THREE.MeshBasicMaterial({ color: "#ffe2a0", transparent: true, opacity: 0.9, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
+const casingGeometry = new THREE.CylinderGeometry(0.012, 0.012, 0.05, 8).rotateZ(Math.PI / 2);
+const casingMaterial = new THREE.MeshStandardMaterial({ color: "#c9a043", metalness: 0.9, roughness: 0.3 });
 
 export const WeaponFX = forwardRef(function WeaponFX(_, ref) {
   const group = useRef();
@@ -445,26 +560,50 @@ export const WeaponFX = forwardRef(function WeaponFX(_, ref) {
     group.current.add(obj);
     gsap.delayedCall(life, () => {
       group.current?.remove(obj);
-      obj.traverse?.((o) => o.geometry && o.geometry !== chunkGeometry && o.geometry !== sparkGeometry && o.geometry.dispose());
+      obj.traverse?.((o) => o.geometry && ![chunkGeometry, sparkGeometry, tracerGeometry, casingGeometry].includes(o.geometry) && o.geometry.dispose());
     });
   };
   useImperativeHandle(ref, () => ({
     shot(from, to) {
-      const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-      const line = new THREE.Line(geo, tracerMaterial.clone());
-      make(line, 0.09);
-      gsap.to(line.material, { opacity: 0, duration: 0.09 });
+      const line = new THREE.Mesh(tracerGeometry, tracerMaterial.clone());
+      line.material.color.set(FX.tracerColor);
+      line.position.copy(from).lerp(to, 0.5);
+      line.lookAt(to);
+      line.scale.set(FX.tracerWidth, FX.tracerWidth, from.distanceTo(to));
+      make(line, FX.tracerTime + 0.01);
+      gsap.to(line.material, { opacity: 0, duration: FX.tracerTime });
       light.current.position.copy(from);
-      light.current.intensity = 6;
-      gsap.to(light.current, { intensity: 0, duration: 0.12 });
+      light.current.intensity = FX.light;
+      gsap.to(light.current, { intensity: 0, duration: 0.12, overwrite: true });
+    },
+    // a spent brass casing flips out of the ejection port and falls away
+    casing(at, dir) {
+      const m = new THREE.Mesh(casingGeometry, casingMaterial);
+      m.castShadow = true;
+      m.position.copy(at);
+      make(m, 0.9);
+      const p0 = at.clone();
+      const v = dir.clone().multiplyScalar(1.4 + Math.random() * 0.5);
+      const t = { k: 0 };
+      gsap.to(t, {
+        k: 0.8,
+        duration: 0.8,
+        ease: "none",
+        onUpdate: () => {
+          m.position.set(p0.x + v.x * t.k, p0.y + v.y * t.k - 4.9 * t.k * t.k, p0.z + v.z * t.k);
+          m.rotation.x += 0.5;
+          m.rotation.z += 0.3;
+        },
+      });
+      gsap.to(m.scale, { x: 0, y: 0, z: 0, duration: 0.2, delay: 0.65 });
     },
     dryFire() {},
     sparks(at, normal) {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < FX.sparks; i++) {
         const m = new THREE.Mesh(sparkGeometry, sparkMaterial);
         m.position.copy(at);
         make(m, 0.35);
-        const d = normal.clone().multiplyScalar(0.5).add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5)).multiplyScalar(0.8);
+        const d = normal.clone().multiplyScalar(0.5).add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5)).multiplyScalar(FX.sparkSpread);
         gsap.to(m.position, { x: at.x + d.x, y: at.y + d.y, z: at.z + d.z, duration: 0.3, ease: "power2.out" });
         gsap.to(m.scale, { x: 0, y: 0, z: 0, duration: 0.3 });
       }
