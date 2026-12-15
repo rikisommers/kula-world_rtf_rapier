@@ -23,7 +23,7 @@ export const ROUND_SECONDS = 120; // time limit per level
 export const LEVEL_ORDER = Object.keys(LEVELS); // "next level" order
 const TIME_BONUS = 10; // points per second left
 
-const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, broken: [] };
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, broken: [], health: 100, effects: {}, hitAt: 0, timeAdded: 0 };
 
 // Supply drops (issue #30): what each crate holds
 export const DROP_ROUNDS = 30;
@@ -114,6 +114,23 @@ export default create(subscribeWithSelector((set, get) =>
           set((state) => ({ ammo: state.ammo - 1 }));
           return true;
         },
+        // ------------------------------ HEALTH (issue #31)
+        health: 100,
+        effects: {}, // name -> time (performance.now() / 1000) it wears off
+        hitAt: 0, // when the ball was last hurt (HUD flash)
+        timeAdded: 0, // seconds rations have put on the clock (Timer adds them)
+        // Take damage; returns the health left (0 = dead)
+        hurt: (amount) => {
+          const health = Math.max(0, get().health - amount);
+          set({ health, hitAt: performance.now() });
+          return health;
+        },
+        heal: (amount, max = 100) => set((state) => ({ health: Math.min(max, state.health + amount) })),
+        addTime: (seconds) =>
+          set((state) => ({ timeAdded: state.timeAdded + seconds, startTime: state.startTime + seconds * 1000 })),
+        addEffect: (name, seconds) =>
+          set((state) => ({ effects: { ...state.effects, [name]: performance.now() / 1000 + seconds } })),
+
         // Blocks shot to pieces this attempt, as "x,y,z" (Level drops them)
         broken: [],
         breakBlock: (cell) => set((state) => ({ broken: [...state.broken, `${cell.x},${cell.y},${cell.z}`] })),

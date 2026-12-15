@@ -8,6 +8,7 @@ import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
 import SupplyDrop from "./SupplyDrop.jsx";
+import Ration from "./Ration.jsx";
 import { BreakableBlock } from "./Weapon.jsx";
 
 import { useTexture } from "@react-three/drei";
@@ -314,6 +315,7 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
 {coinElement}
 {options?.drop && <SupplyDrop kind={options.drop} position={position} />}
+{options?.ration && <Ration kind={options.ration} position={position} />}
   
 
       <mesh geometry={boxGeometry} material={transparentMaterial}   name="floor">

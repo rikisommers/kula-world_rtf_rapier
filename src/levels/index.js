@@ -23,6 +23,7 @@ const sand = level({
   keys: [[-3, -2, -14]],
   end: [3, -2, -10],
   drops: [[2, -1, -1, "gun"], [-3, -2, -12, "ammo"]],
+  rations: [[-2, -1, 1, "can"], [-1, -1, 1, "pouch"], [1, -1, 1, "cigs"], [2, -1, 1, "joint"]],
 });
 
 // Tarmac: a ring road with dirt corners and a cross road through the middle
