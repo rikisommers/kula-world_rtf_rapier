@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
-import BlockStart from './BlockStart';
-import BlockEnd from './BlockEnd';
+import { StartPad, EndPad } from './StartEnd.jsx';
 import BlockCube from './BlockCube';
 import BlockCoin from './BlockCoin';
 import BlockPortal from './BlockPortal';
@@ -34,19 +33,9 @@ export default function Block({
   let primitive = null;
   
   if (blockType === 'start') { 
-    primitive = <BlockStart 
-    position={position}
-    geometry={boxGeometry}
-    material={material}
-
-    />
+    primitive = <StartPad position={position} />
   } else if (blockType === 'end') {
-    primitive = <BlockEnd
-    position={position}
-    geometry={boxGeometry}
-    material={material}
-
-    />
+    primitive = <EndPad position={position} />
   } else if (blockType === 'cube') {
     primitive = <BlockCube 
     position={position}

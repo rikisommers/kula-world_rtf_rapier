@@ -282,7 +282,7 @@ export default function LevelEditor() {
           <Block
             key={`${cellKey(b)}:${b[3]}:${b[4]}:${b[5] ? 1 : 0}`}
             position={b.slice(0, 3)}
-            blockType={b[3]}
+            blockType={cellKey(b) === START.join(",") && b[3] === "cube" && !b[5] && !b[6] ? "start" : b[3]}
             material={b[4]}
             hasCoin={b[5]}
           />
