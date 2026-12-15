@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { useMemo, useState, useRef, useEffect, Suspense } from "react";
 import Block from "./Block";
 import Player from "./Player";
+import { DropControls } from "./SupplyDrop.jsx";
+import LongGrass from "./LongGrass.jsx";
 import useGame from "./stores/useGame.jsx";
 import { Physics } from "@react-three/rapier";
 import SceneInspector from "./sceneInspector.jsx";
@@ -9,9 +11,15 @@ import Background from "./Background.jsx";
 import { Environment } from '@react-three/drei'
 import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import { useControls } from "leva";
+import { LEVELS } from "./levels/index.js";
 
+
+// The ball starts on the block at (0, -1, 0): a plain block there shows as
+// the start pad (#23)
+const asStart = (b) => (b[0] === 0 && b[1] === -1 && b[2] === 0 && b[3] === "cube" && !b[5] && !b[6] ? "start" : b[3]);
 
 export default function Level({
+  levelId = "test",
   count,
   seed = 0,
   types = [Block],
@@ -38,16 +46,18 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
      const gravityDirection = useGame((state) => state.gravityDirection);
 
 
-  const positions = [
+  const testPositions = [
 
     [0, -1, -4, "cube",'e', true], 
-    [0, -1, -5, "cube",'c'],
-    [0, -1, -6, "cube",'c'],
-    [0, -1, -7, "cube",'c'],  
+    // mud strip on the main path: slide from -5 to the solid tile at -8
+    [0, -1, -5, "cube",'u'],
+    [0, -1, -6, "cube",'u'],
+    [0, -1, -7, "cube",'u'],
     [0, -1, -8, "cube",'e',true],
-    [0, -1, -9, "cube",'c'],
-    [0, -1, -10, "cube",'c'],
-    [0, -1, -11, "cube",'c'],
+    // dirt road after the mud: dust puffs as the ball rolls over it
+    [0, -1, -9, "cube",'d'],
+    [0, -1, -10, "cube",'d'],
+    [0, -1, -11, "cube",'d'],
     [0, 0, -12, "cube",'c'],
     [0, 1, -12, "cube",'c'],
     [0, 2, -12, "cube",'c'],
@@ -70,7 +80,6 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
 
     [1, -6, -8, "cube",'c'],
     [2, -6, -8, "cube",'c'],
-    [3, -6, -8, "cube",'c'],
     [4, -6, -8, "cube",'c'],
     [5, -6, -8, "cube",'c'],
 
@@ -124,11 +133,42 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
     [4, -1, -1, "cube",'q'],
     [4, -1, -2, "cube",'q'],
     [4, -1, -3, "cube",'q'],
+    // x=5 mud: roll on from the side and it slides off the end (thrown out)
+    [5, -1, 0, "cube",'u'],
+    [5, -1, -1, "cube",'u'],
+    [5, -1, -2, "cube",'u'],
+    [5, -1, -3, "cube",'u'],
     // x=-4 moss
     [-4, -1, 0, "cube",'o'],
     [-4, -1, -1, "cube",'o'],
     [-4, -1, -2, "cube",'o'],
     [-4, -1, -3, "cube",'o'],
+    // x=-5 slippery ice: roll on from the side and it slides off the end
+    [-5, -1, 0, "cube",'k'],
+    [-5, -1, -1, "cube",'k'],
+    [-5, -1, -2, "cube",'k'],
+    [-5, -1, -3, "cube",'k'],
+    // x=6 tarmac court, x=-6 wood, x=7 random, x=-7 dirt (last tile with dust turned off)
+    [6, -1, 0, "cube",'t'],
+    [6, -1, -1, "cube",'t'],
+    [6, -1, -2, "cube",'t'],
+    [6, -1, -3, "cube",'t'],
+    [-6, -1, 0, "cube",'n'],
+    [-6, -1, -1, "cube",'n'],
+    [-6, -1, -2, "cube",'n'],
+    [-6, -1, -3, "cube",'n'],
+    [7, -1, 0, "cube",'r'],
+    [7, -1, -1, "cube",'r'],
+    [7, -1, -2, "cube",'r'],
+    // warp: end of the x=7 column -> the lower platform, and back
+    [7, -1, -3, "cube",'v', false, { warpTo: [3, -6, -8] }],
+    [3, -6, -8, "cube",'v', false, { warpTo: [7, -1, -3] }],
+    [-7, -1, 0, "cube",'d'],
+    [-7, -1, -1, "cube",'d'],
+    [-7, -1, -2, "cube",'d'],
+    [-7, -1, -3, "cube",'d', false, { dust: 0 }],
+    // long grass + flowers patch behind the start (turn round with S)
+    ...[-2, -1, 0, 1, 2].flatMap((x) => [1, 2, 3].map((z) => [x, -1, z, "cube", 'h'])),
 
     // end
     [-2, -1, 0, "cube",'f'],
@@ -265,6 +305,8 @@ const o = [[0,1,0],[0,0,1],[1,0,0]]
 //     />
 //   );
 // };
+// Collider wireframes (were always on): off by default, see Leva "debug"
+const { colliders } = useControls("debug", { colliders: { value: false, label: "physics colliders" } });
 const { backgroundColor } = useControls({
   backgroundColor: { value: '#f9beff', label: 'World Background Color' },
 });
@@ -285,9 +327,26 @@ const { defaultBlock } = useControls("blocks", {
       glass: "q",
       grass: "m",
       moss: "o",
+      mud: "u",
+      "slippery ice": "k",
+      dirt: "d",
+      tarmac: "t",
+      wood: "n",
+      random: "r",
+      warp: "v",
+      "long grass": "h",
     },
   },
 });
+
+// The chosen level's blocks (src/levels), or the original test level
+const positions = LEVELS[levelId]?.blocks ?? testPositions;
+
+// Level with the default block applied, so physics (mud) and visuals agree.
+const levelPositions = useMemo(
+  () => positions.map((p) => (p[4] === "c" ? [...p.slice(0, 4), defaultBlock, ...p.slice(5)] : p)),
+  [defaultBlock, levelId] // eslint-disable-line react-hooks/exhaustive-deps
+);
 
 
 
@@ -316,18 +375,20 @@ const { defaultBlock } = useControls("blocks", {
 
 
   const setLevelBlocks = useGame((state) => state.setLevelBlocks);
-  useEffect(() => setLevelBlocks(positions), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setLevelBlocks(levelPositions), [levelPositions]);
 
   return (
-    <Physics debug={true} gravity={gravityDirection} shadows>
+    <Physics debug={colliders} gravity={gravityDirection} shadows>
 
       <SceneInspector levelRef={level} />
+      <DropControls />
 
       <Player
         objects={meshObjectsRef.current}
         blocks={blocks}
-        positions={positions}
+        positions={levelPositions}
       />
+      <LongGrass positions={levelPositions} />
       <StatsGl />
 
 
@@ -339,14 +400,15 @@ const { defaultBlock } = useControls("blocks", {
 
       <Background />
       <group ref={level}>
-        {positions.map((position, index) => (
+        {levelPositions.map((position, index) => (
             <Block
               key={index}
               position={position.slice(0, 3)}
-              blockType={position[3]}
-              material={position[4] === 'c' ? defaultBlock : position[4]}
+              blockType={asStart(position)}
+              material={position[4]}
               hasCoin={position[5]}
               hasKey={position[6]}
+              options={position[6]}
             />
         ))}
       </group>

@@ -2,6 +2,12 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import WarpPortal from "./WarpPortal.jsx";
+import Pickup from "./Pickup.jsx";
+import HazardSpikes from "./HazardSpikes.jsx";
+import HazardPit from "./HazardPit.jsx";
+import HazardMine from "./HazardMine.jsx";
+import SupplyDrop from "./SupplyDrop.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -17,12 +23,24 @@ const FLOOR_MODELS = {
   q: "./block-glass.glb",
   m: "./block-grass.glb",
   o: "./block-moss.glb",
+  u: "./block-mud.glb",
+  k: "./block-ice2.glb",
+  d: "./block-dirt.glb",
+  t: "./block-tarmac.glb",
+  v: "./block-warp.glb",
+  r: "./block-random.glb",
+  n: "./block-wood.glb",
+  h: "./block-grass.glb", // long grass sits on the grass block (blades: LongGrass.jsx)
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
 // --- Variation, so neighbouring blocks don't repeat ---------------------------
 // Every face of a baked block is different, so turning the cube shows a different
 // face on top. The 24 cube orientations = 6 faces up x 4 spins about Y.
+// Blocks whose top face is special keep it on top and only spin about the
+// vertical axis (the first 4 orientations): warp's portal
+const TOP_UP = { v: true };
+
 const ORIENTATIONS = (() => {
   const faceUp = [
     [0, 0, 0], [Math.PI / 2, 0, 0], [-Math.PI / 2, 0, 0],
@@ -74,7 +92,8 @@ export default function BlockCube({
   position = [0, 0, 0],
   geometry,
   material,
-  hasCoin
+  hasCoin,
+  options
  }) {
 
   const coin = useGLTF("./coin.glb");
@@ -97,6 +116,14 @@ export default function BlockCube({
     q: useGLTF(FLOOR_MODELS.q),
     m: useGLTF(FLOOR_MODELS.m),
     o: useGLTF(FLOOR_MODELS.o),
+    u: useGLTF(FLOOR_MODELS.u),
+    k: useGLTF(FLOOR_MODELS.k),
+    d: useGLTF(FLOOR_MODELS.d),
+    t: useGLTF(FLOOR_MODELS.t),
+    v: useGLTF(FLOOR_MODELS.v),
+    r: useGLTF(FLOOR_MODELS.r),
+    n: useGLTF(FLOOR_MODELS.n),
+    h: useGLTF(FLOOR_MODELS.h),
   };
 
 
@@ -175,20 +202,10 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
   let coinElement = null;
 
-  if(hasCoin){
-    coinElement =(
-    <primitive
-        name="coin"
-        material={myMaterial}
-        position={[0, 1.2, 0]}
-        rotation={[1.5,0,0]}
-        object={coin.scene.clone()} // Clone the scene for each instance
-        scale={0.3}
-        ref={coinRef} // Reference to the mesh for GSAP animation
-
-        //  position={position}
-      />
-    )
+  if (hasCoin) {
+    coinElement = (
+      <Pickup kind="coin" object={coin.scene} rotation={[1.5, 0, 0]} scale={0.3} offset={[0, 1.2, 0]} />
+    );
   }
 
 
@@ -226,17 +243,56 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'w': // pool water
     case 'q': // frosted green glass
     case 'm': // grass meadow with flowers
-    case 'o': { // moss
+    case 'o': // moss
+    case 'u': // mud (slides the player; see SLIPPERY in Player.jsx)
+    case 'k': // slippery ice (slides the player)
+    case 'd': // dirt road (dust puffs; see DUST_DEFAULT in Player.jsx)
+    case 't': // tarmac (worn road, tar-sealed cracks)
+    case 'r': // random (glitch barcode)
+    case 'n': // wood (engraved panel)
+    case 'h': { // long grass (base block; blades are instanced in LongGrass.jsx)
       const h = blockHash(position);
       childElement = (
         <primitive
           object={tintedScene(material, floorModels[material], (h >>> 5) % TINTS.length).clone()}
-          quaternion={ORIENTATIONS[h % ORIENTATIONS.length]}
+          quaternion={ORIENTATIONS[h % (TOP_UP[material] ? 4 : ORIENTATIONS.length)]}
           scale={1}
         />
       );
       break;
     }
+    case 'v': // warp: swirling portal shader (see WarpPortal.jsx, warp() in Player.jsx)
+      childElement = <WarpPortal model={floorModels.v} />;
+      break;
+    case 'x': { // spike strip on a tarmac block (HazardSpikes.jsx)
+      const h = blockHash(position);
+      childElement = (
+        <>
+          <primitive
+            object={tintedScene('t', floorModels.t, (h >>> 5) % TINTS.length).clone()}
+            quaternion={ORIENTATIONS[h % ORIENTATIONS.length]}
+          />
+          <HazardSpikes position={position} />
+        </>
+      );
+      break;
+    }
+    case 'b': { // buried mine on a sand block (HazardMine.jsx); sand top kept up
+      const h = blockHash(position);
+      childElement = (
+        <>
+          <primitive
+            object={tintedScene('s', floorModels.s, (h >>> 5) % TINTS.length).clone()}
+            quaternion={ORIENTATIONS[h % 4]}
+          />
+          <HazardMine position={position} />
+        </>
+      );
+      break;
+    }
+    case 'p': // tilting-floor pit trap; the block itself has the pit cut (HazardPit.jsx)
+      childElement = <HazardPit position={position} />;
+      break;
     default:
       // Handle default case or invalid material type
       console.warn(`Invalid material type: ${material}`);
@@ -251,6 +307,7 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
 
 {coinElement}
+{options?.drop && <SupplyDrop kind={options.drop} position={position} />}
   
 
       <mesh geometry={boxGeometry} material={transparentMaterial}   name="floor">

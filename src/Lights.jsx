@@ -1,15 +1,21 @@
 import { useRef } from 'react'
 import { useControls } from 'leva'
+import useGame from './stores/useGame.jsx'
+import { LEVELS } from './levels/index.js'
+import { themeOf } from './levels/themes.js'
 
 export default function Lights()
 {
     const light = useRef()
     
-    const world_light = useControls({
-        directional_color: '#feffa6',
-        ambient_color: '#a3b0ff',
-        ambient_intensity:1,
-      })
+    // Start from the level's theme; still tweakable in Leva
+    const levelId = useGame((state) => state.levelId)
+    const theme = themeOf(LEVELS, levelId)
+    const [world_light] = useControls('lights', () => ({
+        directional_color: theme.light.directional,
+        ambient_color: theme.light.ambient,
+        ambient_intensity: theme.light.ambientIntensity,
+      }), [levelId])
 
 
     return <>

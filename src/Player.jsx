@@ -5,7 +5,16 @@ import { useKeyboardControls, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
+import { hazardBus } from "./hazards.js";
 import { useAudioControls } from "./Audio.jsx";
+import { useControls, button } from "leva";
+import Dust from "./Dust.jsx";
+import WarpTunnel from "./WarpTunnel.jsx";
+import DeathFX from "./DeathFX.jsx";
+import Explosion from "./Explosion.jsx";
+import Transporter from "./Transporter.jsx";
+import { exitOpen } from "./StartEnd.jsx";
+import { fxSettings } from "./fxSettings.js";
 
 // Kula-style movement: the ball lives on an integer grid. Its centre sits one
 // unit "above" the block it stands on, where "above" is the ball's own up axis,
@@ -41,6 +50,13 @@ const physicsOf = () => BALL_PHYSICS[useGame.getState().ball] ?? BALL_PHYSICS.sk
 
 const IDLE_SQUASH = 0.95; // idle breathing: height scale at the bottom of the squash
 const LAND_SQUASH = 0.86; // height scale at the moment of landing
+// Slippery blocks, by material code. Each has its own settings so they can
+// be tuned separately: tileTime = seconds per tile (higher = slower),
+// throwHeight = arc when thrown off the end of a path.
+const SLIPPERY = {
+  u: { name: "mud", tileTime: 0.22, throwHeight: 0.2 },
+  k: { name: "slippery ice", tileTime: 0.18, throwHeight: 0.3 },
+};
 const JUMP_GRACE_MS = 70; // jump waits this long for forward, so jump+forward pressed together leaps
 
 // Camera: the point it follows trails the ball on a spring (critically damped
@@ -50,8 +66,89 @@ const CAM_STIFFNESS = 160;
 const CAM_DAMPING = 2 * Math.sqrt(CAM_STIFFNESS) * 0.85;
 const CAM_TURN_RATE = 9; // higher = orientation catches up faster
 const CAM_SNAP_DISTANCE = 2; // ball moved this far in one frame = teleport, snap
+// Dirt kicks up dust by default; any block can turn it on or off with the
+// level entry's options: [x, y, z, type, material, hasCoin, { dust: 0..2 }]
+const DUST_DEFAULT = { d: 1, s: 1 }; // dirt, sand
+// Warp blocks send the ball to another warp block: the options' warpTo
+// [x, y, z] if given, otherwise the next warp block in the level (wrapping)
+const WARP = "v";
+
+// Warp look on the ball, done in its vertex shader so the mesh stays simple:
+// the bottom tapers to a point and corkscrews (more twist lower down), and it
+// fades out as it nears the block's surface. uWarp 0 = normal ball.
+const warpUniforms = {
+  uWarp: { value: 0 },
+  uStretch: { value: 0 }, // 0..1 spaghettified into the hole ("stretch" warp)
+  uCenter: { value: new THREE.Vector3() },
+  uUp: { value: new THREE.Vector3(0, 1, 0) },
+  uSurface: { value: new THREE.Vector3() }, // a point on the warp block's face
+};
+const addWarpShader = (material) => {
+  if (material.userData.warpShader) return;
+  material.userData.warpShader = true;
+  material.transparent = true; // for the fade; alpha stays 1 the rest of the time
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, warpUniforms);
+    shader.vertexShader = `
+      uniform float uWarp;
+      uniform float uStretch;
+      uniform vec3 uCenter;
+      uniform vec3 uUp;
+      uniform vec3 uSurface;
+      varying float vWarpH;
+      ${shader.vertexShader}
+    `.replace(
+      "#include <project_vertex>",
+      /* glsl */ `
+      vec4 wpos = modelMatrix * vec4(transformed, 1.0);
+      if (uStretch > 0.0) {
+        // spaghettified by the wormhole: long and thin along up, the bottom
+        // (nearest the hole) pulled furthest and thinnest
+        vec3 rel = wpos.xyz - uCenter;
+        float along = dot(rel, uUp);
+        vec3 radial = rel - uUp * along;
+        float b = clamp(0.5 - along / ${(2 * BALL_RADIUS).toFixed(2)}, 0.0, 1.0); // 0 top .. 1 bottom
+        along = along * (1.0 + 1.8 * uStretch) - uStretch * b * b * ${(2 * BALL_RADIUS).toFixed(2)};
+        radial *= (1.0 - 0.6 * uStretch) * (1.0 - 0.7 * uStretch * b);
+        wpos.xyz = uCenter + uUp * along + radial;
+      }
+      if (uWarp > 0.0) {
+        vec3 rel = wpos.xyz - uCenter;
+        float along = dot(rel, uUp);
+        vec3 radial = rel - uUp * along;
+        float below = clamp(-along / ${BALL_RADIUS.toFixed(2)}, 0.0, 1.0); // 0 centre .. 1 bottom
+        float taper = 1.0 - uWarp * (0.2 + 0.75 * below);   // the bottom pinches most
+        float ang = uWarp * (1.0 + below * 6.0);             // twists more lower down
+        radial = radial * cos(ang) + cross(uUp, radial) * sin(ang);
+        along -= uWarp * below * 0.45;                        // drawn down into a point
+        wpos.xyz = uCenter + uUp * along + radial * taper;
+      }
+      vWarpH = dot(wpos.xyz - uSurface, uUp);
+      vec4 mvPosition = viewMatrix * wpos;
+      gl_Position = projectionMatrix * mvPosition;
+      `
+    );
+    shader.fragmentShader = `
+      uniform float uWarp;
+      varying float vWarpH;
+      ${shader.fragmentShader}
+    `.replace(
+      "#include <dithering_fragment>",
+      /* glsl */ `
+      #include <dithering_fragment>
+      if (uWarp > 0.0) {
+        if (vWarpH < 0.0) discard;
+        gl_FragColor.a *= mix(1.0, smoothstep(0.0, 0.45, vWarpH), uWarp);
+      }
+      `
+    );
+  };
+  material.needsUpdate = true;
+};
+
 const START_POSITION = new THREE.Vector3(0, 0, 0);
-const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame
+const CAMERA_OFFSET = new THREE.Vector3(0, 1.5, 4); // in the ball's local frame (Leva "camera")
+const _lookAt = new THREE.Vector3();
 
 const gridKey = (v) =>
   `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.z)}`;
@@ -80,6 +177,8 @@ const _sample = new THREE.Vector3();
 const _meshPos = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _acc = new THREE.Vector3();
+const _tmp = new THREE.Vector3();
+const _tmp2 = new THREE.Vector3();
 const _shadowPos = new THREE.Vector3();
 
 // Blob shadow: a soft radial falloff on a quad, cheaper than shadow maps.
@@ -120,9 +219,8 @@ Object.values(BALL_MODELS).forEach((url) => useGLTF.preload(url));
 const OCCLUSION_STEP = 0.05; // sample spacing along the camera->ball line
 
 export default function Player({ positions }) {
-  const { playJump, playLand, playFall } = useAudioControls();
+  const { playJump, playLand, playFall, playPop } = useAudioControls();
   const start = useGame((state) => state.start);
-  const end = useGame((state) => state.end);
   const restart = useGame((state) => state.restart);
   const floorMeshes = useGame((state) => state.objectPositions); // "floor" meshes from SceneInspector
 
@@ -138,10 +236,49 @@ export default function Player({ positions }) {
   const ballSkin = useMemo(() => {
     const gltf = ballSkins[ballChoice];
     if (!gltf) return null;
-    gltf.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      [].concat(o.material).forEach(addWarpShader);
+    });
     return gltf.scene;
   }, [ballChoice]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [subscribeKeys, getKeys] = useKeyboardControls();
+  const [subscribeKeys] = useKeyboardControls();
+  // Held keys, tracked here rather than read from drei's KeyboardControls:
+  // drei only clears a key on its keyup, and a keyup that never arrives
+  // (window loses focus, Cmd held on a Mac, a native <select> menu opening)
+  // left "forward" stuck on, rolling the ball for ever. These clear on blur,
+  // tab switch and Cmd release, and ignore keys typed into form fields.
+  const held = useRef(new Set());
+  useEffect(() => {
+    const inField = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName ?? "") || e.target?.isContentEditable;
+    const down = (e) => {
+      if (inField(e) || e.metaKey || e.ctrlKey) return;
+      held.current.add(e.code);
+    };
+    const up = (e) => {
+      held.current.delete(e.code);
+      if (e.key === "Meta" || e.key === "Control") held.current.clear();
+    };
+    const clear = () => held.current.clear();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", clear);
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, []);
+  const getKeys = () => {
+    const h = held.current;
+    return {
+      forward: h.has("KeyW") || h.has("ArrowUp"),
+      run: h.has("ShiftLeft") || h.has("ShiftRight"),
+    };
+  };
 
   const group = useRef();
   const body = useRef();
@@ -155,12 +292,109 @@ export default function Player({ positions }) {
   const lastForwardDown = useRef(-Infinity);
   const pendingJump = useRef(null); // grace timer while jump waits for forward
   const rollTo = useRef(null); // destination of the plain one-tile roll in progress
+  const sliding = useRef(false); // sliding over mud: the ball doesn't spin
+  const dying = useRef(false); // a hazard got the ball: input is ignored until respawn
+  const shake = useRef(0); // camera shake amplitude, decays each frame
 
   const busy = useRef(false); // a move is playing; input is queued
   const queued = useRef(null); // one buffered action (turn / jump)
   const timeline = useRef(null);
   const idleTween = useRef(null);
   const lastPosition = useRef(START_POSITION.clone());
+  const dust = useRef();
+  const fx = useRef(); // death effects: shatter, blood (DeathFX.jsx)
+  const previewBlast = useRef(); // Leva "fx preview" explosion
+
+  // Camera placement, in the ball's frame: height above, distance behind,
+  // sideways offset, and how far above / ahead of the ball it looks
+  const cam = useRef({});
+  cam.current = useControls("camera", {
+    height: { value: 1.5, min: 0, max: 8, step: 0.05 },
+    distance: { value: 4, min: 1, max: 12, step: 0.05 },
+    side: { value: 0, min: -4, max: 4, step: 0.05, label: "side offset" },
+    lookHeight: { value: 0, min: -1, max: 3, step: 0.05, label: "look height" },
+    lookAhead: { value: 0, min: -2, max: 6, step: 0.05, label: "look ahead" },
+    fov: { value: 75, min: 25, max: 110, step: 1 },
+  });
+
+  // Tune the hazard death effects (read by Explosion.jsx / DeathFX.jsx when they fire)
+  const E = fxSettings.explosion, B = fxSettings.blood, X = fxSettings.shatter;
+  Object.assign(E, useControls("explosion", {
+    radius: { value: E.radius, min: 0.1, max: 1.5, step: 0.05, label: "spread (up ↔ flat)" },
+    height: { value: E.height, min: 0.3, max: 3, step: 0.05, label: "blast reach" },
+    density: { value: E.density, min: 0.05, max: 1, step: 0.05, label: "cloud density" },
+    puffSize: { value: E.puffSize, min: 0.3, max: 3, step: 0.05, label: "puff size" },
+    life: { value: E.life, min: 0.3, max: 3, step: 0.05, label: "cloud life" },
+    sideCones: { value: E.sideCones, min: 1, max: 24, step: 1, label: "jets" },
+    opacity: { value: E.opacity, min: 0.05, max: 1, step: 0.05, label: "smoke opacity" },
+    grit: { value: E.grit, min: 0, max: 1, step: 0.05, label: "grit" },
+    gritSize: { value: E.gritSize, min: 0.2, max: 5, step: 0.05, label: "grit size" },
+    baseSize: { value: E.baseSize, min: 0.05, max: 1.5, step: 0.05, label: "core size" },
+    taper: { value: E.taper, min: 0, max: 3, step: 0.05, label: "jet thinning" },
+    fire: { value: E.fire, min: 0, max: 1, step: 0.05, label: "fire" },
+    flash: { value: E.flash, min: 0, max: 3, step: 0.05, label: "flash" },
+    debris: { value: E.debris, min: 0, max: 60, step: 1, label: "debris" },
+    shake: { value: E.shake, min: 0, max: 1.5, step: 0.05, label: "camera shake" },
+    smokeColor: { value: E.smokeColor, label: "smoke colour (tan)" },
+    sootColor: { value: E.sootColor, label: "soot colour (grey)" },
+  }));
+  Object.assign(B, useControls("blood", {
+    color: { value: B.color, label: "blood colour" },
+    amount: { value: B.amount, min: 0, max: 400, step: 5, label: "droplets" },
+    size: { value: B.size, min: 0.2, max: 3, step: 0.05, label: "droplet size" },
+    speed: { value: B.speed, min: 0.2, max: 3, step: 0.05, label: "spray speed" },
+    splatSize: { value: B.splatSize, min: 0.2, max: 3, step: 0.05, label: "splat size" },
+    mist: { value: B.mist, min: 0, max: 80, step: 1, label: "mist puffs" },
+    mistSize: { value: B.mistSize, min: 0.2, max: 3, step: 0.05, label: "mist size" },
+  }));
+  Object.assign(X, useControls("shatter", {
+    speed: { value: X.speed, min: 0.2, max: 3, step: 0.05, label: "fly speed" },
+    spin: { value: X.spin, min: 0, max: 3, step: 0.05, label: "spin" },
+    life: { value: X.life, min: 0.4, max: 4, step: 0.05, label: "life (s)" },
+  }));
+  // Fire the effects on the spot: the blast alone (ball unharmed), or the full mine death
+  const blastAtBall = () => {
+    const g = group.current;
+    if (!g) return;
+    const { up } = axesOf(g.quaternion);
+    previewBlast.current?.fire(g.position.clone().round().sub(up));
+  };
+  useControls("fx preview", {
+    "explosion at ball": button(() => blastAtBall()),
+    "mine death": button(() => {
+      blastAtBall();
+      hazardBus.kill?.("blast");
+    }),
+    "blood only": button(() => {
+      const g = group.current;
+      if (g) fx.current?.blood(g.position.clone(), axesOf(g.quaternion).up, 1);
+    }),
+  });
+  const tunnel = useRef();
+  const transporter = useRef(); // beam-out on the end pad (#23)
+  const dustTravel = useRef(0); // distance rolled on dusty ground since the last puff
+  // Level controls, one folder per dusty block: density = particles per
+  // puff, size = particle size, frequency = puffs per tile rolled
+  const dustControls = (d) => ({
+    density: { value: d.density, min: 0, max: 3, step: 0.05 },
+    size: { value: d.size, min: 0.3, max: 3, step: 0.05 },
+    frequency: { value: d.frequency, min: 0.25, max: 4, step: 0.05 },
+    color: d.color,
+  });
+  // Warp animation: "stretch" = spaghettified into the hole and out of the
+  // other one instantly; "tube ride" = rides a glowing tube between them
+  const { animation: warpAnimation } = useControls("warp", {
+    animation: { options: ["stretch", "tube ride"] },
+  });
+  const warpAnim = useRef(warpAnimation);
+  warpAnim.current = warpAnimation;
+  const dustLooks = {
+    d: useControls("dust: dirt", dustControls({ density: 1, size: 1, frequency: 1, color: "#c9ad84" })),
+    // sand: finer, paler grains
+    s: useControls("dust: sand", dustControls({ density: 1.2, size: 0.7, frequency: 1.5, color: "#ecd9a8" })),
+  };
+  const dustLookAt = (v) => dustLooks[materials.current.get(gridKey(v))] ?? dustLooks.d;
+  const warpedTo = useRef(""); // warp cell just arrived on (don't warp straight back)
   const meshesByCell = useRef(null); // "x,y,z" -> floor meshes in that grid cell
   const hiddenMeshes = useRef(new Set());
 
@@ -208,16 +442,44 @@ export default function Player({ positions }) {
   };
 
   // ---------------------------------------------------------------- level grid
-  // "x,y,z" -> block type. Exact lookups instead of raycasts.
+  // "x,y,z" -> block type / material code. Exact lookups instead of raycasts.
   const blocks = useRef(new Map());
+  const materials = useRef(new Map());
+  const options = useRef(new Map()); // per-block options (7th level entry field)
+  const warpBlocks = useRef([]);
   useEffect(() => {
     const map = new Map();
-    positions.forEach(([x, y, z, type]) => map.set(gridKey({ x, y, z }), type));
+    const mats = new Map();
+    const opts = new Map();
+    const warps = [];
+    positions.forEach(([x, y, z, type, material, , options]) => {
+      const key = gridKey({ x, y, z });
+      map.set(key, type);
+      mats.set(key, material);
+      if (options) opts.set(key, options);
+      if (material === WARP) warps.push(new THREE.Vector3(x, y, z));
+    });
     blocks.current = map;
+    materials.current = mats;
+    options.current = opts;
+    warpBlocks.current = warps;
   }, [positions]);
 
   const hasBlock = (v) => blocks.current.has(gridKey(v));
   const blockType = (v) => blocks.current.get(gridKey(v));
+  const slipperyAt = (v) => SLIPPERY[materials.current.get(gridKey(v))]; // settings or undefined
+  const dustAt = (v) => {
+    const key = gridKey(v);
+    return options.current.get(key)?.dust ?? DUST_DEFAULT[materials.current.get(key)] ?? 0;
+  };
+  // Puff of dust kicked up behind the ball if the block under it is dusty
+  // (behind, so the ball doesn't hide it from the camera)
+  const puffAt = (ballPos, up, scale = 1) => {
+    const amount = dustAt(ballPos.clone().round().sub(up)) * scale;
+    const { fwd } = axesOf(group.current.quaternion);
+    const at = ballPos.clone().addScaledVector(up, -BALL_RADIUS + 0.15).addScaledVector(fwd, -0.45);
+    if (amount > 0) dust.current?.puff(at, up, amount, fwd.clone().negate(), dustLookAt(ballPos.clone().round().sub(up)));
+  };
 
   // ---------------------------------------------------------------- idle squash
   // Squash about the contact point: shorter and slightly wider, base fixed
@@ -258,14 +520,25 @@ export default function Player({ positions }) {
     snapToGrid(g);
     busy.current = false;
     rollTo.current = null;
+    sliding.current = false;
     timeline.current = null;
 
     const { up } = axesOf(g.quaternion);
-    if (blockType(g.position.clone().sub(up)) === "end") end();
+    const under = g.position.clone().sub(up);
+    // End pad (#23): with every key found, beam out to the review screen.
+    // Locked, the pad flashes red and the ball carries on (StartEnd.jsx).
+    if (blockType(under) === "end" && exitOpen()) {
+      busy.current = true; // no more input: the ball is leaving
+      transporter.current?.play(ball.current, () => useGame.getState().finishLevel());
+      return;
+    }
+    if (gridKey(under) !== warpedTo.current) warpedTo.current = "";
+    if (warp(under, up)) return;
 
     const next = queued.current;
     queued.current = null;
     if (next) next();
+    else if (slide()) return; // resting on mud: slide on
     else if (!getKeys().forward) startIdle();
   };
 
@@ -278,6 +551,17 @@ export default function Player({ positions }) {
   };
 
   const reset = () => {
+    sliding.current = false;
+    warpUniforms.uWarp.value = 0;
+    warpUniforms.uStretch.value = 0;
+    tunnel.current?.hide();
+    transporter.current?.clear();
+    dying.current = false;
+    fx.current?.clear();
+    if (squash.current) {
+      squash.current.rotation.set(0, 0, 0);
+      squash.current.visible = true;
+    }
     clearTimeout(pendingJump.current);
     pendingJump.current = null;
     timeline.current?.kill();
@@ -295,6 +579,81 @@ export default function Player({ positions }) {
     lastPosition.current.copy(START_POSITION);
     startIdle();
   };
+
+  // ---------------------------------------------------------------- hazard deaths
+  // Called by hazard blocks (hazards.js). The move in progress is cut off,
+  // the ball is held, popped and deflated, then the level restarts.
+  //   spikes: the teeth punch in, a jolt, then it sags flat on them hissing
+  //   pit:    it drops through the lid onto the stakes, then sags
+  //   mine-click: frozen on the plate (the mine then calls "blast")
+  //   blast:  thrown up and shredded in the fireball
+  const die = (kind) => {
+    if (kind === "blast") return blastDeath();
+    if (dying.current) return;
+    dying.current = true;
+    timeline.current?.kill();
+    clearTimeout(pendingJump.current);
+    pendingJump.current = null;
+    queued.current = null;
+    rollTo.current = null;
+    busy.current = true;
+    idleTween.current?.kill();
+    const g = group.current;
+    const k = squash.current;
+    const { up } = axesOf(g.quaternion);
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    if (kind === "mine-click") {
+      // pressed onto the plate: a little squash, and hold still
+      tl.to(sq, { s: 0.9, duration: 0.06, ease: "power2.out", onUpdate: applySquash });
+      return;
+    }
+    shake.current = 0.08;
+    if (kind === "pit") {
+      const down = g.position.clone().round().addScaledVector(up, -0.45);
+      tl.to(g.position, { x: down.x, y: down.y, z: down.z, duration: 0.34, ease: "power2.in" });
+    } else {
+      const p0 = g.position.clone();
+      const hit = p0.clone().addScaledVector(up, 0.1);
+      tl.to(g.position, { x: hit.x, y: hit.y, z: hit.z, duration: 0.05, ease: "power2.out" })
+        .to(g.position, { x: p0.x, y: p0.y, z: p0.z, duration: 0.12, ease: "power2.in" });
+    }
+    tl.call(playPop);
+    tl.call(() => fx.current?.blood(g.position.clone(), up, kind === "pit" ? 0.45 : 0.6));
+    // deflate: sag flat and spread, shuddering as the air goes
+    tl.to(sq, { s: 0.3, duration: 0.6, ease: "power3.out", onUpdate: applySquash });
+    if (k) tl.to(k.rotation, { z: 0.09, duration: 0.04, repeat: 9, yoyo: true, ease: "sine.inOut" }, "<");
+    tl.to({}, { duration: 0.8 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  const blastDeath = () => {
+    if (!dying.current) die("mine-click"); // freeze first if the click was missed
+    timeline.current?.kill();
+    playPop();
+    shake.current = fxSettings.explosion.shake;
+    const g = group.current;
+    const { up } = axesOf(g.quaternion);
+    // the ball shatters into its triangles and sprays blood; the real ball hides
+    if (ball.current) fx.current?.shatter(ball.current, g.position.clone(), up);
+    fx.current?.blood(g.position.clone(), up, 1.4);
+    if (squash.current) squash.current.visible = false;
+    const tl = gsap.timeline();
+    timeline.current = tl;
+    tl.to({}, { duration: 2.2 });
+    tl.call(() => {
+      restart();
+      reset();
+    });
+  };
+  useEffect(() => {
+    hazardBus.kill = die;
+    return () => {
+      if (hazardBus.kill === die) hazardBus.kill = null;
+    };
+  });
 
   // ---------------------------------------------------------------- turning
   // Rotate about the ball's own up axis (works on floors, walls and ceilings)
@@ -324,6 +683,12 @@ export default function Player({ positions }) {
     const { fwd, up, right } = axesOf(g.quaternion);
     const pos = g.position.clone().round();
     const below = pos.clone().sub(up); // the block we stand on
+    // On mud / slippery ice the ball can't roll: it slides, and never climbs
+    // or rounds an edge
+    if (slipperyAt(below)) {
+      slide();
+      return;
+    }
     const { forward, run } = getKeys();
     const pace = run ? 1 / (RUN_SPEED * physicsOf().runSpeed) : 1; // shorter tweens while running
     const ease = forward ? "none" : "power1.inOut"; // no slow-down between held steps
@@ -443,6 +808,236 @@ export default function Player({ positions }) {
     jump(intent);
   };
 
+  // After a jump or a mud throw: drop along -up onto whatever is below `to`,
+  // or fall out of the world and respawn. Returns the landing cell, or null.
+  const landOrFall = (tl, to, up) => {
+    const g = group.current;
+    const drop = dropDistance(to, up);
+    if (drop === null) {
+      const gone = to.clone().addScaledVector(up, -MAX_FALL_TILES);
+      tl.call(playFall).to(g.position, {
+        x: gone.x, y: gone.y, z: gone.z,
+        duration: 1,
+        ease: "power2.in",
+      });
+      tl.call(() => {
+        restart();
+        reset();
+      });
+      return null;
+    }
+    const land = to.clone().addScaledVector(up, -drop);
+    if (drop > 0) {
+      tl.to(g.position, {
+        x: land.x, y: land.y, z: land.z,
+        duration: 0.15 * Math.sqrt(drop),
+        ease: "power2.in",
+      });
+    }
+    tl.call(playLand);
+    tl.call(() => puffAt(land, up, 1.6)); // landing on dirt kicks up more dust
+    // Forward held at touchdown: keep rolling. Squash without holding the ball
+    // (and skip any ball bounces), so the next step starts straight away.
+    tl.call(() => {
+      if (!getKeys().forward) return;
+      tl.progress(1);
+      addLandSquash(gsap.timeline());
+    });
+    addLandSquash(tl);
+    return land;
+  };
+
+  // ---------------------------------------------------------------- mud / slippery ice
+  // Resting on a slippery block pulls the ball forward, tile by tile, without
+  // spinning, until it reaches a normal block. It can't roll round an edge or
+  // up a wall from one: at the end of the path it is thrown out one space and
+  // drops onto whatever is below (or falls out of the world). A wall ahead
+  // just stops it. Each tile takes the tileTime of the block it slides over.
+  // Returns false if there was nowhere to slide.
+  const slide = () => {
+    if (busy.current) return false;
+    const g = group.current;
+    const { fwd, up } = axesOf(g.quaternion);
+    const start = g.position.clone().round();
+    let surface = slipperyAt(start.clone().sub(up));
+    if (!surface) return false;
+
+    const tl = begin();
+    let cur = start.clone();
+    let thrown = false;
+    let tiles = 0;
+    for (let i = 0; i < 64; i++) {
+      if (hasBlock(cur.clone().add(fwd))) break; // wall: stop
+      if (!hasBlock(cur.clone().sub(up).add(fwd))) {
+        thrown = true; // path ends: thrown out
+        break;
+      }
+      const next = cur.clone().add(fwd);
+      tl.to(g.position, { x: next.x, y: next.y, z: next.z, duration: surface.tileTime, ease: "none" });
+      cur = next;
+      tiles++;
+      const under = slipperyAt(cur.clone().sub(up));
+      if (!under) break; // reached solid ground
+      surface = under;
+    }
+    if (!tiles && !thrown) {
+      tl.kill();
+      busy.current = false;
+      timeline.current = null;
+      startIdle(); // begin() stopped it
+      return false;
+    }
+
+    sliding.current = true;
+    if (thrown) {
+      const from = cur.clone();
+      const out = cur.clone().add(fwd);
+      const s = { t: 0 };
+      tl.to(s, {
+        t: 1,
+        duration: surface.tileTime * 1.8,
+        ease: "none",
+        onUpdate: () =>
+          g.position.lerpVectors(from, out, s.t).addScaledVector(up, Math.sin(Math.PI * s.t * 0.5) * surface.throwHeight),
+      });
+      landOrFall(tl, out, up); // still no spin while it drops (finish/reset clear it)
+    } else {
+      addLandSquash(tl, 1 - (1 - LAND_SQUASH) * 0.4); // small bump as it stops
+    }
+    return true;
+  };
+
+  // ---------------------------------------------------------------- warp
+  // Resting on a warp block: the ball stretches tall and thin and twists as
+  // it's sucked down into the wormhole, then comes out of the target warp
+  // block the same way in reverse. Returns false if this isn't a warp.
+  const warp = (under, up) => {
+    if (materials.current.get(gridKey(under)) !== WARP) return false;
+    if (gridKey(under) === warpedTo.current) return false; // just came out here
+    const warps = warpBlocks.current;
+    const custom = options.current.get(gridKey(under))?.warpTo;
+    let target = custom ? new THREE.Vector3(...custom) : null;
+    if (!target) {
+      const i = warps.findIndex((w) => w.equals(under));
+      if (warps.length < 2 || i < 0) return false;
+      target = warps[(i + 1) % warps.length];
+    }
+    const g = group.current;
+    const k = squash.current;
+    const from = g.position.clone();
+    const to = target.clone().add(up); // keep the same up: arrive on its top face
+
+    if (warpAnim.current !== "tube ride") {
+      // Stretch: pulled long and thin down into the hole, then out of the
+      // target's hole at once, stretched, snapping back round.
+      const depth = 2.0; // centre this far below its rest: all of it is inside
+      const tl = begin();
+      idleTween.current?.kill();
+      sq.s = 1;
+      applySquash();
+      sliding.current = true; // no rolling spin while it moves
+      const fx = warpUniforms;
+      fx.uUp.value.copy(up);
+      fx.uSurface.value.copy(under).addScaledVector(up, 0.5);
+      const w = { t: 0 };
+      const shape = (base) => {
+        const t = w.t;
+        const st = Math.min(1, t * 1.6); // stretches before it sinks
+        fx.uStretch.value = st;
+        fx.uWarp.value = st * 0.6; // a little twist; hides what's below the face
+        k.rotation.y = t * Math.PI * 3;
+        // sink the ball inside its group, so the camera stays at the surface
+        g.position.copy(base);
+        k.position.y = -depth * Math.pow(t, 2.2);
+        fx.uCenter.value.copy(base).addScaledVector(up, k.position.y);
+      };
+      tl.to(w, { t: 1, duration: 0.7, ease: "none", onUpdate: () => shape(from) });
+      tl.call(() => {
+        g.position.copy(to); // instant (camera snaps); the ball is still sunk in its group
+        fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
+        warpedTo.current = gridKey(target);
+      });
+      tl.to(w, { t: 0, duration: 0.55, ease: "power2.out", onUpdate: () => shape(to) });
+      tl.call(() => {
+        g.position.copy(to);
+        k.rotation.y = 0;
+        fx.uWarp.value = 0;
+        fx.uStretch.value = 0;
+        sq.s = 1;
+        applySquash();
+      });
+      addLandSquash(tl);
+      return true;
+    }
+
+    // The ride: corkscrew down into the entry block, along a glowing tube
+    // that dips under the level, and up out of the target block.
+    const dip = 1.6 + 0.15 * from.distanceTo(to);
+    const curve = new THREE.CatmullRomCurve3([
+      from,
+      under.clone(),
+      under.clone().addScaledVector(up, -dip),
+      target.clone().addScaledVector(up, -dip),
+      target.clone(),
+      to,
+    ], false, "centripetal");
+    const length = curve.getLength();
+    const at = (p) => { // arc-length fraction of the curve point nearest p
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i <= 400; i++) {
+        const d = curve.getPointAt(i / 400, _tmp).distanceToSquared(p);
+        if (d < bestD) { bestD = d; best = i / 400; }
+      }
+      return best;
+    };
+    const uIn = at(under), uOut = at(target);
+    tunnel.current.show(curve);
+
+    const tl = begin();
+    idleTween.current?.kill();
+    sq.s = 1;
+    applySquash();
+    sliding.current = true; // no rolling spin while it moves
+    const fx = warpUniforms;
+    fx.uUp.value.copy(up);
+    fx.uSurface.value.copy(under).addScaledVector(up, 0.5);
+    const w = { u: 0, warp: 0, glow: 0 };
+    const place = () => {
+      curve.getPointAt(w.u, g.position);
+      fx.uCenter.value.copy(g.position);
+      fx.uWarp.value = w.warp;
+      k.rotation.y = w.u * Math.PI * 10; // keeps spinning the whole ride
+      tunnel.current.set(w.u, w.glow);
+    };
+    // into the mouth: taper, corkscrew and fade below the face
+    tl.to(w, { u: uIn, warp: 1, glow: 1, duration: 0.55, ease: "power2.in", onUpdate: place });
+    tl.call(() => { w.warp = 0; }); // whole ball is inside the block now
+    // the ride
+    tl.to(w, {
+      u: uOut,
+      duration: Math.max(0.8, ((uOut - uIn) * length) / 10),
+      ease: "sine.inOut",
+      onUpdate: place,
+    });
+    tl.call(() => {
+      w.warp = 1;
+      fx.uSurface.value.copy(target).addScaledVector(up, 0.5);
+      warpedTo.current = gridKey(target);
+    });
+    // out of the exit block: the same in reverse
+    tl.to(w, { u: 1, warp: 0, glow: 0, duration: 0.5, ease: "power2.out", onUpdate: place });
+    tl.call(() => {
+      g.position.copy(to);
+      tunnel.current.hide();
+      k.rotation.y = 0;
+      fx.uWarp.value = 0;
+      sq.s = 1;
+      applySquash();
+    });
+    addLandSquash(tl);
+    return true;
+  };
+
   const jump = (intent, cut = null) => {
     if (busy.current) {
       queued.current = () => jump(intent); // keep the keys held at press time
@@ -490,32 +1085,8 @@ export default function Player({ positions }) {
       },
     });
 
-    const drop = dropDistance(to, up);
-    if (drop === null) {
-      // Nothing below: fall out of the world along our own gravity and respawn
-      const gone = to.clone().addScaledVector(up, -MAX_FALL_TILES);
-      tl.call(playFall).to(g.position, {
-        x: gone.x, y: gone.y, z: gone.z,
-        duration: 1,
-        ease: "power2.in",
-      });
-      tl.call(() => {
-        restart();
-        reset();
-      });
-      return;
-    }
-
-    const land = to.clone().addScaledVector(up, -drop);
-    if (drop > 0) {
-      tl.to(g.position, {
-        x: land.x, y: land.y, z: land.z,
-        duration: 0.15 * Math.sqrt(drop),
-        ease: "power2.in",
-      });
-    }
-    tl.call(playLand);
-    addLandSquash(tl);
+    const land = landOrFall(tl, to, up);
+    if (!land) return;
 
     // Ball-specific bounces, each a smaller hop with its own landing squash
     phys.bounces.forEach((h) => {
@@ -586,7 +1157,24 @@ export default function Player({ positions }) {
     // Spin the ball by the distance travelled (skip teleports such as respawn)
     const moved = _worldPos.distanceTo(lastPosition.current);
     lastPosition.current.copy(_worldPos);
-    if (moved < 1) ball.current.rotation.x -= moved / BALL_RADIUS;
+    if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
+
+    // Dust: rolling on dusty ground puffs every 1/frequency tiles (not while
+    // sliding, or in the air: landings puff from the jump code)
+    {
+      const { up } = axesOf(g.quaternion);
+      const onGround = Math.abs(_tmp.copy(g.position).sub(_tmp2.copy(g.position).round()).dot(up)) < 0.08;
+      const dusty = onGround && !sliding.current && moved < 1 && dustAt(_tmp.copy(g.position).round().sub(up)) > 0;
+      if (!dusty) dustTravel.current = 0;
+      else {
+        dustTravel.current += moved;
+        const every = 1 / dustLookAt(_tmp.copy(g.position).round().sub(up)).frequency;
+        if (dustTravel.current >= every) {
+          dustTravel.current -= every;
+          puffAt(g.position, up, 0.8);
+        }
+      }
+    }
 
     // Keep the Rapier collider on the ball
     body.current?.setNextKinematicTranslation(_worldPos);
@@ -609,10 +1197,23 @@ export default function Player({ positions }) {
     camFollow.current.addScaledVector(camFollowVel.current, dt);
     camQuat.current.slerp(_worldQuat, 1 - Math.exp(-CAM_TURN_RATE * dt));
 
+    const C = cam.current;
+    CAMERA_OFFSET.set(C.side, C.height, C.distance);
     _camTarget.copy(CAMERA_OFFSET).applyQuaternion(camQuat.current).add(camFollow.current);
     state.camera.position.copy(_camTarget);
     state.camera.up.set(0, 1, 0).applyQuaternion(camQuat.current);
-    state.camera.lookAt(_worldPos);
+    _lookAt.set(0, C.lookHeight, -C.lookAhead).applyQuaternion(camQuat.current).add(_worldPos);
+    state.camera.lookAt(_lookAt);
+    if (state.camera.fov !== C.fov) {
+      state.camera.fov = C.fov;
+      state.camera.updateProjectionMatrix();
+    }
+    if (shake.current > 0.002) {
+      state.camera.position.x += (Math.random() - 0.5) * shake.current;
+      state.camera.position.y += (Math.random() - 0.5) * shake.current;
+      state.camera.position.z += (Math.random() - 0.5) * shake.current;
+      shake.current *= Math.exp(-dt * 7);
+    }
 
     // Blob shadow on the floor below, along the ball's own gravity
     const { up } = axesOf(_worldQuat);
@@ -649,7 +1250,13 @@ export default function Player({ positions }) {
             )}
           </group>
         </group>
+        <Transporter ref={transporter} />
       </group>
+
+      <Dust ref={dust} />
+      <DeathFX ref={fx} hasBlock={hasBlock} />
+      <Explosion ref={previewBlast} />
+      <WarpTunnel ref={tunnel} />
 
       {/* Blob shadow: a flat quad in the ball's floor plane */}
       <mesh ref={shadow} geometry={shadowGeometry} material={shadowMaterial} renderOrder={1} />

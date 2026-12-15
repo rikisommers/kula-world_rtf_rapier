@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import useGame, { BALLS, playerTracker } from "./stores/useGame.jsx";
-
-const ROUND_SECONDS = 120;
+import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
+import LevelReview from "./LevelReview.jsx";
+import useEditor from "./editor/editorStore.js";
+import EditorToolbar from "./editor/EditorToolbar.jsx";
 
 // ------------------------------------------------------------------ panels
 
@@ -103,7 +104,8 @@ function PlayerSelect() {
 
 function Secrets() {
   const found = useGame((state) => state.secretsFound);
-  const total = useGame((state) => state.levelBlocks.filter((b) => b[3] === "secret").length);
+  // keys count as secrets (issue #16)
+  const total = useGame((state) => state.levelBlocks.filter((b) => b[3] === "secret" || b[3] === "key").length);
   return (
     <Panel label="Secrets" className="hud-secrets">
       <div className="hud-value">
@@ -153,6 +155,23 @@ function Prizes() {
   );
 }
 
+// Rounds left (issues #29, #30): shown once a supply crate has been opened
+function Ammo() {
+  const gun = useGame((state) => state.gun);
+  const ammo = useGame((state) => state.ammo);
+  const [bump, setBump] = useState(0);
+  useEffect(() => setBump((b) => b + 1), [ammo]);
+  if (!gun && ammo === 0) return null;
+  return (
+    <Panel label={gun ? "Rifle" : "Ammo"} className={`hud-ammo ${ammo === 0 ? "empty" : ""}`}>
+      <div key={bump} className="hud-value big hud-pop">
+        {pad(ammo, 2)}
+        <span className="hud-dim"> rds</span>
+      </div>
+    </Panel>
+  );
+}
+
 // Top-down map of the level around the player, redrawn every frame.
 function Map() {
   const canvas = useRef();
@@ -181,13 +200,14 @@ function Map() {
       }
 
       // blocks: brighter when on the player's level
-      for (const [bx, by, bz, type] of blocks) {
+      for (const [bx, by, bz, type, , , opts] of blocks) {
         const sx = size / 2 + (bx - px) * cell;
         const sy = size / 2 + (bz - pz) * cell;
         if (sx < -cell || sy < -cell || sx > size + cell || sy > size + cell) continue;
         const near = Math.abs(by + 1 - py) < 0.5;
         ctx.fillStyle =
-          type === "key" ? "rgba(234, 88, 12, 0.95)"
+          opts?.drop ? "rgba(176, 138, 82, 0.95)"
+          : type === "key" ? "rgba(234, 88, 12, 0.95)"
           : type === "end" ? "rgba(250, 204, 21, 0.95)"
           : near ? "rgba(13, 148, 136, 0.75)" : "rgba(13, 148, 136, 0.25)";
         ctx.fillRect(sx - cell / 2 + 1, sy - cell / 2 + 1, cell - 2, cell - 2);
@@ -220,6 +240,10 @@ function Map() {
 export default function Interface() {
   const phase = useGame((state) => state.phase);
   const restart = useGame((state) => state.restart);
+  const editing = useEditor((state) => state.editing);
+
+  // Level editor (PR #33): artist tools instead of the game HUD
+  if (editing) return <EditorToolbar />;
 
   return (
     <div className="interface hud">
@@ -230,6 +254,7 @@ export default function Interface() {
         <PlayerSelect />
       </div>
       <div className="hud-bottom-left">
+        <Ammo />
         <Secrets />
       </div>
       <div className="hud-bottom-center">
@@ -239,6 +264,8 @@ export default function Interface() {
         <Prizes />
         <Map />
       </div>
+
+      {phase === "review" && <LevelReview />}
 
       {phase === "ended" && (
         <div className="hud-restart" onClick={restart}>
