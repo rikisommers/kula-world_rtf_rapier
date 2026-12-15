@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
+import { useControls, button } from "leva";
 import { gsap } from "gsap";
 import Dust from "./Dust.jsx";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
@@ -16,12 +17,46 @@ import { ballOn, cellPhase } from "./hazards.js";
 const URL = "./drops.glb";
 useGLTF.preload(URL);
 
-const TRIGGER = 7; // ball this close (world units) calls the drone in
-const HOVER = 1.4; // crate bottom this far above the block top while hovering
 const CRATE_DROP_Y = -0.78; // crate bottom below the drone origin (hangs off the hook)
-const FLY_IN = 3.2;
-const FLY_OUT = 2.6;
-const REACH = 0.62; // ball centre this close to the tile centre opens the crate
+
+// Tuning, edited live from the "supply drop" Leva folder (DropControls)
+export const DROP = {
+  trigger: 7, // ball this close (world units) calls the drone in
+  hover: 1.4, // crate bottom this far above the block top while hovering
+  approach: 14, // the drone starts this far out
+  flyIn: 3.2, // seconds
+  release: 0.5, // hover this long before letting go
+  fall: 0.55, // seconds
+  flyOut: 2.6,
+  rotorSpeed: 60, // rad/s
+  reach: 0.62, // ball centre this close to the tile centre opens the crate
+};
+
+// "call drones now" / "reset drops" from the Leva folder
+const listeners = new Set();
+const dropBus = (cmd) => listeners.forEach((f) => f(cmd));
+
+// One Leva folder for every drop in the level; render it once (Level.jsx)
+export function DropControls() {
+  const v = useControls("supply drop", {
+    trigger: { value: DROP.trigger, min: 1, max: 20, step: 0.5, label: "trigger (tiles)" },
+    hover: { value: DROP.hover, min: 0.5, max: 4, step: 0.1, label: "hover height" },
+    approach: { value: DROP.approach, min: 4, max: 30, step: 1, label: "approach dist" },
+    flyIn: { value: DROP.flyIn, min: 0.5, max: 8, step: 0.1, label: "fly in (s)" },
+    release: { value: DROP.release, min: 0, max: 3, step: 0.1, label: "hover (s)" },
+    fall: { value: DROP.fall, min: 0.2, max: 2, step: 0.05, label: "fall (s)" },
+    flyOut: { value: DROP.flyOut, min: 0.5, max: 8, step: 0.1, label: "fly out (s)" },
+    rotorSpeed: { value: DROP.rotorSpeed, min: 0, max: 120, step: 1, label: "rotor speed" },
+    reach: { value: DROP.reach, min: 0.2, max: 1.2, step: 0.02, label: "pickup reach" },
+    rounds: { value: useGame.getState().dropRounds, min: 1, max: 120, step: 1, label: "rounds / crate" },
+    "call drones now": button(() => dropBus("call")),
+    "reset drops": button(() => dropBus("reset")),
+  });
+  const { rounds, ...rest } = v;
+  Object.assign(DROP, rest);
+  useEffect(() => useGame.setState({ dropRounds: rounds }), [rounds]);
+  return null;
+}
 
 // Rotor hubs, from the Blender empties (Z up -> Y up)
 const PROPS = [
@@ -111,12 +146,13 @@ export default function SupplyDrop({ kind = "gun", position }) {
   }, [position]);
 
   // a restart puts the drop back to waiting
-  useEffect(() => {
+  const reset = () => {
     tl.current?.kill();
     stage.current = "waiting";
     where.current = null;
     setShown({ drone: false, crate: false, opened: false });
-  }, [seed]);
+  };
+  useEffect(reset, [seed]);
 
   const callIn = () => {
     stage.current = "flying";
@@ -124,9 +160,9 @@ export default function SupplyDrop({ kind = "gun", position }) {
     const d = drone.current;
     const c = crate.current;
     const top = 0.5;
-    const hover = new THREE.Vector3(0, top + HOVER - CRATE_DROP_Y, 0);
-    const from = hover.clone().addScaledVector(dir, 14).add(new THREE.Vector3(0, 7, 0));
-    const away = hover.clone().addScaledVector(dir, -16).add(new THREE.Vector3(0, 9, 0));
+    const hover = new THREE.Vector3(0, top + DROP.hover - CRATE_DROP_Y, 0);
+    const from = hover.clone().addScaledVector(dir, DROP.approach).add(new THREE.Vector3(0, 7, 0));
+    const away = hover.clone().addScaledVector(dir, -DROP.approach - 2).add(new THREE.Vector3(0, 9, 0));
     d.position.copy(from);
     d.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0);
     c.position.set(from.x, from.y + CRATE_DROP_Y, from.z);
@@ -139,7 +175,7 @@ export default function SupplyDrop({ kind = "gun", position }) {
     // fly in, nose down while moving, level out to hover
     t.to(fly, {
       k: 1,
-      duration: FLY_IN,
+      duration: DROP.flyIn,
       ease: "power2.out",
       onUpdate: () => {
         d.position.lerpVectors(from, hover, fly.k);
@@ -148,8 +184,8 @@ export default function SupplyDrop({ kind = "gun", position }) {
       },
     });
     // release
-    t.call(() => (stage.current = "falling"), null, "+=0.5");
-    t.to(c.position, { y: top, duration: 0.55, ease: "power2.in" });
+    t.call(() => (stage.current = "falling"), null, `+=${DROP.release}`);
+    t.to(c.position, { y: top, duration: DROP.fall, ease: "power2.in" });
     t.call(() => {
       stage.current = "landed";
       // Dust lives in this block's group, so the puff is in local space
@@ -163,7 +199,7 @@ export default function SupplyDrop({ kind = "gun", position }) {
       out,
       {
         k: 1,
-        duration: FLY_OUT,
+        duration: DROP.flyOut,
         ease: "power2.in",
         onUpdate: () => {
           d.position.lerpVectors(hover, away, out.k);
@@ -186,14 +222,26 @@ export default function SupplyDrop({ kind = "gun", position }) {
     setShown((s) => ({ ...s, opened: true }));
   };
 
+  // Leva buttons
+  const cmd = useRef();
+  cmd.current = (c) => {
+    if (c === "reset") reset();
+    else if (c === "call" && stage.current === "waiting") callIn();
+  };
+  useEffect(() => {
+    const f = (c) => cmd.current(c);
+    listeners.add(f);
+    return () => listeners.delete(f);
+  }, []);
+
   useFrame((_, dt) => {
-    if (shown.drone) rotors.current.forEach((r) => r && (r.rotation.y += dt * 60));
+    if (shown.drone) rotors.current.forEach((r) => r && (r.rotation.y += dt * DROP.rotorSpeed));
     if (stage.current === "waiting") {
       if (!where.current) where.current = new THREE.Vector3(...position);
       const w = where.current;
       const dx = w.x - playerTracker.x, dy = w.y - playerTracker.y, dz = w.z - playerTracker.z;
-      if (dx * dx + dy * dy + dz * dz < TRIGGER * TRIGGER) callIn();
-    } else if (stage.current === "landed" && ballOn(position, REACH)) {
+      if (dx * dx + dy * dy + dz * dz < DROP.trigger * DROP.trigger) callIn();
+    } else if (stage.current === "landed" && ballOn(position, DROP.reach)) {
       open();
     }
     if (shown.drone && drone.current) drone.current.position.y += Math.sin(performance.now() / 180) * 0.0015; // hover wobble
