@@ -43,6 +43,9 @@ export const MATERIALS = {
   "spike strip": "x",
   "pit trap": "p",
   "buried mine": "b",
+  "clay brick (breakable)": "y",
+  "red brick (breakable)": "j",
+  "thin ice (breakable)": "a",
 };
 const NAME = Object.fromEntries(Object.entries(MATERIALS).map(([n, c]) => [c, n]));
 
@@ -75,6 +78,8 @@ const download = (name, text) => {
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const crateMarker = new THREE.BoxGeometry(0.5, 0.35, 0.42);
+const rationMarker = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16);
+const rationMaterial = new THREE.MeshStandardMaterial({ color: "#6b6a3a", roughness: 0.7, metalness: 0.3 });
 const crateGunMaterial = new THREE.MeshStandardMaterial({ color: "#a9835a", roughness: 0.9 });
 const crateAmmoMaterial = new THREE.MeshStandardMaterial({ color: "#8f7a4e", roughness: 0.9 });
 const pickMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -151,6 +156,8 @@ export default function LevelEditor() {
     end: button(() => ed().selected && ed().toggleType(ed().selected, "end")),
     "gun drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "gun")),
     "ammo drop": button(() => ed().selected && ed().toggleOption(ed().selected, "drop", "ammo")),
+    ration: { value: "can", options: ["can", "pouch", "cigs", "joint"] },
+    "toggle ration": button(() => ed().selected && ed().toggleOption(ed().selected, "ration", values.current.ration)),
     "make start": button(() => ed().selected && ed().setStart(ed().selected)),
     "paint selected": button(() => ed().selected && ed().paint(ed().selected, values.current.palette)),
     "link warp…": button(() => {
@@ -203,7 +210,7 @@ export default function LevelEditor() {
       selected: linking
         ? "linking: alt-click the other warp"
         : b
-        ? `${b.slice(0, 3).join(", ")} ${NAME[b[4]] ?? b[4]}${b[3] !== "cube" ? ` · ${b[3]}` : ""}${b[5] ? " · coin" : ""}${b[6]?.warpTo ? ` → ${b[6].warpTo.join(",")}` : ""}${b[6]?.drop ? ` · ${b[6].drop} drop` : ""}`
+        ? `${b.slice(0, 3).join(", ")} ${NAME[b[4]] ?? b[4]}${b[3] !== "cube" ? ` · ${b[3]}` : ""}${b[5] ? " · coin" : ""}${b[6]?.warpTo ? ` → ${b[6].warpTo.join(",")}` : ""}${b[6]?.drop ? ` · ${b[6].drop} drop` : ""}${b[6]?.ration ? ` · ${b[6].ration}` : ""}`
         : "alt-click a block",
     });
   }, [selBlock, linking]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -301,6 +308,10 @@ export default function LevelEditor() {
             material={b[4]}
             hasCoin={b[5]}
           />
+        ))}
+        {/* ration blocks: a small khaki marker (the real item shows in play) */}
+        {blocks.filter((b) => b[6]?.ration).map((b) => (
+          <mesh key={`ration:${cellKey(b)}`} position={[b[0], b[1] + 0.56, b[2]]} geometry={rationMarker} material={rationMaterial} />
         ))}
         {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
         {blocks.filter((b) => b[6]?.drop).map((b) => (
