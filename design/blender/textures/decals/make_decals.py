@@ -158,6 +158,76 @@ def pouch_print(path):
     out.save(path)
 
 
+def age(im, fade=0.18, stains=6, creases=3, seed=1):
+    """Old paper: faded, stained, creased, rubbed through at the edges."""
+    rnd = random.Random(seed)
+    w, h = im.size
+    im = im.convert("RGB")
+    im = Image.blend(im, Image.new("RGB", (w, h), (214, 196, 160)), fade)  # sun-faded towards yellowed paper
+    d = ImageDraw.Draw(im, "RGBA")
+    for _ in range(stains):  # tea / grease rings
+        x, y, r = rnd.randint(0, w), rnd.randint(0, h), rnd.randint(w // 14, w // 5)
+        d.ellipse((x - r, y - r, x + r, y + r), outline=(90, 60, 25, 26), width=rnd.randint(2, 5))
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(110, 75, 30, 12))
+    for _ in range(creases):  # folds: a light line with a dark shoulder
+        if rnd.random() < 0.5:
+            y = rnd.randint(h // 6, h - h // 6); pts = [(0, y), (w, y + rnd.randint(-40, 40))]
+        else:
+            x = rnd.randint(w // 6, w - w // 6); pts = [(x, 0), (x + rnd.randint(-40, 40), h)]
+        d.line(pts, fill=(255, 245, 220, 70), width=3)
+        d.line([(a + 3, b + 3) for a, b in pts], fill=(60, 40, 20, 50), width=3)
+    grime = Image.effect_noise((w, h), 60).filter(ImageFilter.GaussianBlur(3))
+    im = ImageChops.multiply(im, Image.merge("RGB", [grime.point(lambda v: 200 + v // 5)] * 3))
+    # rubbed edges: ink worn off to bare board along the border
+    edge = Image.new("L", (w, h), 0); ed = ImageDraw.Draw(edge)
+    for k in range(18):
+        ed.rectangle((k, k, w - 1 - k, h - 1 - k), outline=255 - k * 14)
+    edge = ImageChops.multiply(edge, Image.effect_noise((w, h), 90).point(lambda v: 255 if v > 120 else 0)).filter(ImageFilter.GaussianBlur(1.5))
+    im.paste(Image.new("RGB", (w, h), (196, 178, 140)), (0, 0), edge)
+    return im
+
+
+def gamel_pack(path, side_path):
+    """Front of a made-up 1940s-style brand, 'Gamel'. Original art: a desert sun
+    over dunes; deliberately not any real brand's artwork or lettering."""
+    w, h = 600, 840
+    tan, brown, cream, ink = (190, 150, 96), (98, 58, 28), (238, 222, 184), (52, 30, 14)
+    im = Image.new("RGB", (w, h), tan)
+    d = ImageDraw.Draw(im)
+    d.rectangle((18, 18, w - 18, h - 18), outline=brown, width=10)
+    d.rectangle((34, 34, w - 34, h - 34), outline=brown, width=3)
+    # arched cartouche with the sun and dunes
+    cx, top = w // 2, 150
+    d.rounded_rectangle((90, top, w - 90, 560), radius=40, fill=cream, outline=brown, width=6)
+    d.pieslice((90, top, w - 90, top + 240), 180, 360, fill=cream)
+    sun_y = 380
+    for i in range(24):  # rays
+        a = 3.14159 * (i / 23)
+        x0, y0 = cx + 70 * __import__("math").cos(a), sun_y - 70 * __import__("math").sin(a)
+        x1, y1 = cx + 190 * __import__("math").cos(a), sun_y - 190 * __import__("math").sin(a)
+        d.line((x0, y0, x1, y1), fill=(214, 150, 60), width=5)
+    d.pieslice((cx - 62, sun_y - 62, cx + 62, sun_y + 62), 180, 360, fill=(200, 96, 34))
+    d.polygon([(96, 470), (200, 418), (300, 450), (420, 404), (w - 96, 440), (w - 96, 555), (96, 555)], fill=(176, 128, 70))
+    d.polygon([(96, 510), (240, 470), (380, 505), (w - 96, 478), (w - 96, 555), (96, 555)], fill=(146, 98, 48))
+    # name and lines
+    f = font(F + "Rockwell.ttc", 100)
+    t = "GAMEL"; d.text((cx - d.textlength(t, font=f) / 2 + 4, 46), t, font=f, fill=ink)
+    d.text((cx - d.textlength(t, font=f) / 2, 42), t, font=f, fill=cream)
+    for t, fnt, y in (("FINE VIRGINIA BLEND", font(F + "BigCaslon.ttf", 40), 590), ("20 CIGARETTES", font(F + "Rockwell.ttc", 54), 650)):
+        d.text((cx - d.textlength(t, font=fnt) / 2, y), t, font=fnt, fill=ink)
+    d.rectangle((60, 730, w - 60, 800), outline=ink, width=3)
+    t = "SMOKING KILLS"; fnt = font(NARROW, 46); d.text((cx - d.textlength(t, font=fnt) / 2, 740), t, font=fnt, fill=ink)
+    age(im, fade=0.16, stains=5, creases=3, seed=11).save(path)
+    # side panel: plain brown with a tax-stamp style strip
+    sw, sh = 300, 840
+    side = Image.new("RGB", (sw, sh), tan); sd = ImageDraw.Draw(side)
+    sd.rectangle((10, 10, sw - 10, sh - 10), outline=brown, width=8)
+    fnt = font(F + "Rockwell.ttc", 60)
+    txt = Image.new("RGBA", (600, 100), (0, 0, 0, 0)); ImageDraw.Draw(txt).text((10, 10), "GAMEL", font=fnt, fill=ink)
+    side.paste(txt.rotate(90, expand=True), (sw // 2 - 50, 200), txt.rotate(90, expand=True))
+    age(side, fade=0.2, stains=2, creases=1, seed=12).save(side_path)
+
+
 def drone_serial(path):
     """Small silver serial plate for the drone body."""
     w, h = 600, 220
@@ -194,7 +264,8 @@ if __name__ == "__main__":
     label(f"{HERE}/label_shipping.png")
     arrows(f"{HERE}/stencil_arrows.png")
     hazard_diamond(f"{HERE}/sticker_hazard.png")
-    cig_pack(f"{HERE}/pack_corsair.png")
+    gamel_pack(f"{HERE}/pack_gamel.png", f"{HERE}/pack_gamel_side.png")
     can_label(f"{HERE}/label_can.png")
+    age(Image.open(f"{HERE}/label_can.png"), fade=0.22, stains=7, creases=2, seed=21).save(f"{HERE}/label_can_aged.png")
     pouch_print(f"{HERE}/print_pouch.png")
     print("ok")

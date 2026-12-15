@@ -6,30 +6,27 @@ import useGame from "./stores/useGame.jsx";
 import { useControls, button } from "leva";
 import { LEVELS } from "./levels/index.js";
 import { THEMES } from "./levels/themes.js";
-import { measureLevel } from "./levels/difficulty.js";
+import { difficultyLabel, MAX_TIER } from "./levels/difficulty.js";
 import { generateLevel } from "./levels/generate.js";
 import LevelEditor from "./editor/LevelEditor.jsx";
 import useEditor from "./editor/editorStore.js";
 
-// Difficulty of each level (issue #21), shown in the picker: "Sand: Dune Steps · 3.4 medium"
-const rated = (l) => {
-  const m = measureLevel(l.blocks);
-  l.difficulty = m;
-  return m.solvable ? `${l.name} · ${m.score} ${m.band}` : `${l.name} · unsolvable`;
-};
+// Difficulty of each level (issue #21, measured in levels/index.js), shown in
+// the picker: "Sand: Dune Steps · difficulty 2 (3.4)"
+const rated = (l) => `${l.name} · ${difficultyLabel(l.difficulty)}`;
 
 // A generated level (issue #21): made from the "generate level" panel, kept
-// under one id so it can be picked again. Starts as a medium sand level.
-const generate = (themeId, target, seed) => {
+// under one id so it can be picked again. Starts as a difficulty 3 sand level.
+const generate = (themeId, tier, seed) => {
   const theme = THEMES[themeId];
-  const g = generateLevel({ theme, target, seed });
+  const g = generateLevel({ theme, tier, seed });
   if (!g) return null;
   LEVELS.generated = { name: "Generated", theme, blocks: g.blocks, difficulty: g.measure };
   return g;
 };
-generate("sand", 4, 1);
+generate("sand", 3, 1);
 
-// Level picker: the original test level plus the themed levels
+// Level picker: the original test level, then the levels easiest to hardest
 const LEVEL_OPTIONS = {
   "Test level": "test",
   ...Object.fromEntries(Object.entries(LEVELS).filter(([id]) => id !== "generated").map(([id, l]) => [rated(l), id])),
@@ -67,18 +64,18 @@ export default function Experience() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Generator: pick a theme and a difficulty (0 easy .. 10 very hard)
+  // Generator: pick a theme and a difficulty (1 easiest .. 7 hardest)
   const genValues = useRef();
   const [genControls, setGen] = useControls("generate level", () => ({
     theme: { value: "sand", options: Object.keys(THEMES) },
-    difficulty: { value: 4, min: 0, max: 10, step: 0.5 },
+    difficulty: { value: 3, min: 1, max: MAX_TIER, step: 1 },
     seed: { value: 1, step: 1 },
     generate: button(() => {
       const { theme, difficulty, seed } = genValues.current;
       const g = generate(theme, difficulty, seed);
       if (!g) return setGen({ result: "couldn't build one: try another seed" });
       const m = g.measure;
-      setGen({ result: `${m.score} ${m.band}, par ${m.par}s, ${m.metrics.jumps} jumps` });
+      setGen({ result: `${difficultyLabel(m)}, par ${m.par}s, ${m.metrics.jumps} jumps, ${g.blocks.length} blocks` });
       loadLevel("generated");
     }),
     "new seed": button(() => setGen({ seed: Math.floor(Math.random() * 10000) })),

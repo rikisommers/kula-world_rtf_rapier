@@ -7,10 +7,10 @@ const rows = Object.entries(LEVELS)
   .filter(([id]) => !only || id === only)
   .map(([id, l]) => {
     const r = measureLevel(l.blocks);
-    if (!r.solvable) return { id, score: "-", band: r.reason };
+    if (!r.solvable) return { id, score: "-", tier: r.reason };
     const m = r.metrics;
     return {
-      id, score: r.score, band: r.band, par: r.par,
+      id, tier: r.tier, score: r.score, par: r.par, blocks: l.blocks.length,
       jumps: `${m.jumps} (${m.runJumps} run)`, slides: `${m.slides}/${m.slideTiles}t`,
       faces: m.faceChanges, hazards: `${m.hazards}+${m.nearHazards}`, falls: m.easyFalls, deadEnds: m.deadEnds,
       states: m.reachable,

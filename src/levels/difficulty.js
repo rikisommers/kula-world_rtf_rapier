@@ -25,6 +25,7 @@ const JUMPS = {
   run: { tiles: 3, time: 0.6, height: 1.25 },
 };
 const MAX_FALL_TILES = 12;
+const MAX_JUMP_HEIGHT = 2; // the biggest jumpHeight in Player.jsx's ball physics
 const SLIPPERY = { u: 0.22, k: 0.18 }; // material -> seconds per tile
 const WARP = "v";
 // Hazard materials (issue #20). They only trigger on a block's top face.
@@ -58,6 +59,17 @@ export const indexLevel = (blocks) => {
     if (type === "end") end = p;
   });
   return { cells, warps, keys, end };
+};
+
+// The ball's heading after a portal turns it from `up` to `to`: the shortest
+// turn that carries up onto to (a half turn about the ball's right when they
+// are opposite), so forward goes along with it.
+const turnFwd = (fwd, up, to) => {
+  if (eq(up, to)) return fwd;
+  if (eq(up, neg(to))) return neg(fwd);
+  if (eq(fwd, to)) return neg(up);
+  if (eq(fwd, neg(to))) return up;
+  return fwd; // fwd is the turn's axis: it stays
 };
 
 // One move from a resting state. Returns { to, time, kind, path, died } where
@@ -100,7 +112,10 @@ const makeRules = (L) => {
         if (L.warps.length >= 2 && i >= 0) target = L.warps[(i + 1) % L.warps.length];
       }
       if (target) {
-        m.to = { ...s, pos: add(target, s.up) };
+        // warpUp: come out on that face of the target, turned to match
+        // (Player.jsx turnTo); otherwise keep the same up
+        const up = cell(under).options?.warpUp ?? s.up;
+        m.to = { pos: add(target, up), up, fwd: turnFwd(s.fwd, s.up, up) };
         m.time += T.warp;
         m.warps = (m.warps ?? 0) + 1;
         m.path.push(m.to.pos);
@@ -172,7 +187,9 @@ const makeRules = (L) => {
     // jumps
     const J = JUMPS[kind];
     let to = add(pos, mul(fwd, J.tiles));
-    const clearance = Math.ceil(J.height);
+    // clear for the highest-jumping ball too (the basketball's arc is twice as
+    // tall, Player.jsx BALL_PHYSICS), so a route works whichever ball you have
+    const clearance = Math.ceil(J.height * MAX_JUMP_HEIGHT);
     for (let i = 1; i <= J.tiles && !eq(to, pos); i++) {
       const c = add(pos, mul(fwd, i));
       for (let h = 0; h <= clearance; h++) if (has(add(c, mul(up, h)))) to = pos;
@@ -244,8 +261,8 @@ const reachability = (L, rules, start) => {
   const edges = new Map(); // key -> [next keys]
   const queue = [start];
   const toEnd = new Set();
-  while (queue.length) {
-    const s = queue.shift();
+  for (let qi = 0; qi < queue.length; qi++) {
+    const s = queue[qi];
     const sk = stateKey(s);
     const next = [];
     for (const kind of MOVES) {
@@ -266,13 +283,13 @@ const reachability = (L, rules, start) => {
   edges.forEach((ns, k) => ns.forEach((n) => (rev.get(n) ?? rev.set(n, []).get(n)).push(k)));
   const ok = new Set(toEnd);
   const q = [...toEnd];
-  while (q.length) (rev.get(q.shift()) ?? []).forEach((k) => !ok.has(k) && (ok.add(k), q.push(k)));
+  for (let qi = 0; qi < q.length; qi++) (rev.get(q[qi]) ?? []).forEach((k) => !ok.has(k) && (ok.add(k), q.push(k)));
   return { seen, ok };
 };
 
 // ---------------------------------------------------------------- scoring
 // Weights picked so the starter levels spread roughly easy -> hard (see the
-// table in scripts/difficulty.mjs). Score is 0..10.
+// table in scripts/difficulty.mjs). Score is 0..MAX_SCORE.
 // The par time is a perfect run (run held, no pauses). People take a few times
 // longer, so time pressure is measured on par * HUMAN_PACE.
 export const HUMAN_PACE = 4;
@@ -287,14 +304,23 @@ export const WEIGHTS = {
   hazardNear: 0.12, // hazard tiles one move off the route
   easyFall: 0.08, // moves off the route that kill
   deadEnd: 0.15, // moves off the route into a place you can't finish from
+  warp: 0.4, // portals taken on the route (one that turns you also counts as a face change)
 };
-const BANDS = [
-  [2.5, "easy"],
-  [4.5, "medium"],
-  [7, "hard"],
-  [Infinity, "very hard"],
-];
-export const bandOf = (score) => BANDS.find(([max]) => score < max)[1];
+// Difficulty is numbered 1..7. Tiers 1-4 are the old easy / medium / hard /
+// very hard bands (same cut-offs); 5-7 sit above them.
+// TIERS[i] is the score where tier i + 1 ends.
+export const TIERS = [2.5, 4.5, 7, 10, 12.5, 15, Infinity];
+export const MAX_TIER = TIERS.length;
+export const MAX_SCORE = 20;
+export const tierOf = (score) => TIERS.findIndex((max) => score < max) + 1;
+// The score range of a tier, and the middle of it (what the generator aims for)
+export const tierRange = (tier) => [TIERS[tier - 2] ?? 0, Math.min(TIERS[tier - 1], MAX_SCORE)];
+export const tierTarget = (tier) => {
+  const [lo, hi] = tierRange(tier);
+  return tier === MAX_TIER ? lo + 2 : (lo + hi) / 2;
+};
+// "difficulty 3 (5.2)"
+export const difficultyLabel = (m) => (m?.solvable ? `difficulty ${m.tier} (${m.score})` : "unsolvable");
 
 const START = { pos: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0] };
 
@@ -344,22 +370,25 @@ export function measureLevel(blocks, { timeLimit = DEFAULT_TIME_LIMIT, weights =
     time: W.timeShare * Math.min(1, (par * HUMAN_PACE) / timeLimit),
     jumps: W.jump * m.jumps + W.runJump * m.runJumps,
     slides: W.slide * m.slides + W.slideTile * m.slideTiles,
-    faces: W.faceChange * m.faceChanges,
+    faces: W.faceChange * m.faceChanges + W.warp * m.warps,
     hazards: W.hazard * m.hazards + W.hazardNear * nearHazards.size,
     risk: W.easyFall * easyFalls + W.deadEnd * deadEnds,
   };
   const raw = Object.values(parts).reduce((a, b) => a + b, 0);
-  const score = Math.round(Math.min(10, raw) * 10) / 10;
+  const score = Math.round(Math.min(MAX_SCORE, raw) * 10) / 10;
 
   return {
     solvable: true,
     score,
-    band: bandOf(score),
+    tier: tierOf(score),
     par,
     timeLimit,
     metrics: { ...m, nearHazards: nearHazards.size, easyFalls, deadEnds, reachable: seen.size, stuck: seen.size - ok.size },
     parts,
     route: route.states.map((s) => s.pos),
+    // the moves along it: forward (roll, climb or edge), left, right, back,
+    // walk or run (jumps); tools/tests replay these in the game
+    moves: route.moves.map((mv) => (mv.jump ? mv.jump : ["roll", "climb", "edge", "forward"].includes(mv.kind) ? "forward" : mv.kind)),
   };
 }
 

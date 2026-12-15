@@ -5,7 +5,7 @@
 //   0.3s  gold sparkles gather round the ball, inside the beam
 //   0.9s  the ball shimmers and fades out among the sparkles
 //   2.0s  the sparkles drift up and fade, the beam goes out -> onDone
-// play(ballObject, onDone) starts it; clear() puts the ball back (restart).
+// play(objects, onDone) starts it (the ball, plus anything it wears); clear() puts the ball back (restart).
 import { forwardRef, useImperativeHandle, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -111,7 +111,7 @@ export default forwardRef(function Transporter(_, ref) {
       m.needsUpdate = true;
     });
     state.current.faded = [];
-    if (state.current.ball) state.current.ball.visible = true;
+    (state.current.ball ?? []).forEach((b) => (b.visible = true));
     state.current.ball = null;
   };
 
@@ -121,9 +121,10 @@ export default forwardRef(function Transporter(_, ref) {
       restoreBall();
       // fade the ball's own materials (put back by clear())
       const mats = new Set();
-      ball?.traverse((o) => o.material && [o.material].flat().forEach((m) => mats.add(m)));
+      const objs = [ball].flat().filter(Boolean);
+      objs.forEach((b) => b.traverse((o) => o.material && [o.material].flat().forEach((m) => mats.add(m))));
       state.current.faded = [...mats].map((m) => [m, m.opacity, m.transparent, m.depthWrite]);
-      state.current.ball = ball;
+      state.current.ball = objs;
       mats.forEach((m) => {
         m.transparent = true;
         m.depthWrite = false; // the beam and sparkles show through as it goes
@@ -153,7 +154,7 @@ export default forwardRef(function Transporter(_, ref) {
         .call(() => {
           fade.v = 0;
           setFade();
-          if (ball) ball.visible = false;
+          objs.forEach((b) => (b.visible = false));
         }, null, 2.0)
         .to(u.uRise, { value: 1, duration: 0.9, ease: "power1.in" }, 1.9)
         .to(u.uI, { value: 0, duration: 0.8 }, 2.0)

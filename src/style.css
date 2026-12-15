@@ -380,6 +380,20 @@ body,
 .hud-ammo.empty .hud-value { color: #c0392b; }
 .hud-pop { animation: hud-pop 0.35s ease-out; }
 @keyframes hud-pop { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+/* health and rations (#31) */
+.pickup-score.pickup-ration { color: #d7f5b0; font-size: 20px; text-align: center; line-height: 1.1; text-shadow: 0 2px 0 #24400f, 0 0 12px rgba(160, 230, 120, 0.7); }
+.hud-health { min-width: 190px; }
+.hud-health .bar { position: relative; height: 14px; margin-top: 6px; border: 1px solid rgba(13, 148, 136, 0.6); background: rgba(13, 148, 136, 0.08); }
+.hud-health .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #0d9488, #34d399); transition: width 0.3s ease-out; }
+.hud-health.weak .fill { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.hud-health.critical .fill { background: linear-gradient(90deg, #b91c1c, #ef4444); animation: hud-pulse 0.8s ease-in-out infinite; }
+.hud-health .effects { margin-top: 4px; font-size: 10px; letter-spacing: 0.15em; color: #0d9488; }
+@keyframes hud-pulse { 50% { opacity: 0.55; } }
+.hud-vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(170, 0, 0, 0.55) 100%); opacity: 0; transition: opacity 0.4s; }
+.hud-vignette.critical { animation: vignette-pulse 1.1s ease-in-out infinite; }
+.hud-vignette.hit { opacity: 1; transition: none; }
+@keyframes vignette-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
 /* ------------------------------------------------ level editor toolbar (PR #33) */
 .ed-ui { position: fixed; inset: 0; pointer-events: none; font-family: "Share Tech Mono", ui-monospace, monospace; font-size: 12px; color: #e6f2f1; z-index: 5; }
 .ed-ui button, .ed-ui select { pointer-events: auto; font: inherit; color: inherit; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
@@ -414,3 +428,20 @@ body,
 .ed-status { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); color: #a7c4c0; }
 .ed-tool-name { color: #2dd4bf; text-transform: uppercase; letter-spacing: 0.1em; }
 .ed-bad { color: #f87171; }
+
+.hud-ammo.slung .hud-value { opacity: 0.55; }
+
+/* ------------------------------------------------ after death (#27) */
+.hud-afterlife { position: fixed; inset: 0; pointer-events: none; z-index: 4; animation: afterlife-in calc(var(--len) * 0.4) ease-out both;
+  background: radial-gradient(ellipse at center, rgba(255, 250, 235, 0) 35%, rgba(20, 12, 8, 0.55) 100%); backdrop-filter: saturate(0.35) brightness(0.9); }
+.hud-afterlife-card { position: absolute; left: 0; right: 0; top: 60%; text-align: center; color: #fff; text-shadow: 0 0 18px rgba(255, 236, 190, 0.9), 0 2px 6px rgba(0, 0, 0, 0.6);
+  animation: afterlife-card calc(var(--len) * 0.5) ease-out both; animation-delay: calc(var(--len) * 0.12); }
+.hud-afterlife-title { font-family: "Bebas Neue", sans-serif; font-size: 96px; letter-spacing: 0.25em; line-height: 1; }
+.hud-afterlife-cause { font-family: "Share Tech Mono", monospace; font-size: 18px; letter-spacing: 0.15em; text-transform: uppercase; margin-top: 8px; color: #ffe9c2; }
+.hud-afterlife-skip { font-family: "Share Tech Mono", monospace; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; margin-top: 28px; opacity: 0.7;
+  animation: afterlife-skip 1.4s ease-in-out infinite alternate; animation-delay: 1s; }
+.hud-afterlife-white { position: absolute; inset: 0; background: #fffaf0; opacity: 0; animation: afterlife-white calc(var(--len) * 0.2) ease-in both; animation-delay: calc(var(--len) * 0.8); }
+@keyframes afterlife-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes afterlife-card { from { opacity: 0; transform: translateY(18px); letter-spacing: 0.4em; } to { opacity: 1; transform: none; } }
+@keyframes afterlife-skip { from { opacity: 0.25; } to { opacity: 0.8; } }
+@keyframes afterlife-white { from { opacity: 0; } to { opacity: 1; } }

@@ -5,8 +5,8 @@
 import { useMemo } from "react";
 import useEditor, { cellKey } from "./editorStore.js";
 import { ASPECTS } from "./aspects.js";
-import { paletteFor, NAME, SWATCH, HAZARD, playTest, startFromLevel, newLevel, openFile, pasteJSON, download, copyJSON, exitEditor } from "./actions.js";
-import { measureLevel } from "../levels/difficulty.js";
+import { paletteFor, NAME, SWATCH, HAZARD, BREAKABLE, playTest, startFromLevel, newLevel, openFile, pasteJSON, download, copyJSON, exitEditor } from "./actions.js";
+import { measureLevel, difficultyLabel } from "../levels/difficulty.js";
 import { LEVELS } from "../levels/index.js";
 import { THEMES } from "../levels/themes.js";
 import useGame from "../stores/useGame.jsx";
@@ -113,7 +113,7 @@ export default function EditorToolbar() {
               }}
               title={m.name}
             >
-              <span className="chip" style={{ background: SWATCH[m.code] }}>{HAZARD.has(m.code) ? "!" : ""}</span>
+              <span className="chip" style={{ background: SWATCH[m.code] }}>{HAZARD.has(m.code) ? "!" : BREAKABLE.has(m.code) ? "✕" : ""}</span>
               <span className="name">{m.name}</span>
             </button>
           ))}
@@ -142,7 +142,7 @@ export default function EditorToolbar() {
         <span>{selText}</span>
         <span className="ed-sep" />
         <span className={difficulty.solvable ? "" : "ed-bad"}>
-          {difficulty.solvable ? `${difficulty.score} ${difficulty.band} · par ${difficulty.par}s` : `unsolvable: ${difficulty.reason}`}
+          {difficulty.solvable ? `${difficultyLabel(difficulty)} · par ${difficulty.par}s` : `unsolvable: ${difficulty.reason}`}
         </span>
         <span className="ed-sep" />
         <span>{blocks.length} blocks · from {ed().source ?? levelId}</span>

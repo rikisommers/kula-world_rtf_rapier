@@ -6,6 +6,7 @@ import { Canvas , useThree} from "@react-three/fiber";
 import { KeyboardControls, Environment, Billboard } from "@react-three/drei";
 import Experience from "./Experience.jsx";
 import Interface from "./Interface.jsx";
+import LevaSettings from "./levaSettings.jsx";
 import { AxesHelper } from "three";
 import {
   Bloom,
@@ -78,6 +79,7 @@ function MainComponent() {
       <Interface />
       {/* Leva sits below the HUD player select */}
       <Leva collapsed titleBar={{ position: { x: 0, y: 150 } }} />
+      <LevaSettings />
     </KeyboardControls>
   );
 }

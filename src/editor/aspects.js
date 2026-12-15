@@ -82,6 +82,11 @@ export const ASPECTS = [
   // supply drops (#30): a drone flies a crate in when the ball comes near
   optionAspect("gunDrop", "Gun drop", "⌖", "Drops", "drop", "gun"),
   optionAspect("ammoDrop", "Ammo drop", "▤", "Drops", "drop", "ammo"),
+  // rations (#31): health, time and effects, floating over the block
+  optionAspect("can", "Can", "◍", "Rations", "ration", "can"),
+  optionAspect("pouch", "Pouch", "▭", "Rations", "ration", "pouch"),
+  optionAspect("cigs", "Cigs", "≡", "Rations", "ration", "cigs"),
+  optionAspect("joint", "Joint", "⁄", "Rations", "ration", "joint"),
 ];
 
 export const aspectById = (id) => ASPECTS.find((a) => a.id === id);

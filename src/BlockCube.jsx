@@ -8,6 +8,8 @@ import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
 import SupplyDrop from "./SupplyDrop.jsx";
+import Ration from "./Ration.jsx";
+import { BreakableBlock } from "./Weapon.jsx";
 
 import { useTexture } from "@react-three/drei";
 import { useLoader } from '@react-three/fiber';
@@ -290,6 +292,11 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
       );
       break;
     }
+    case 'y': // clay brick wall  } one shot breaks them (Weapon.jsx, issue #29)
+    case 'j': // red brick wall   }
+    case 'a': // thin ice         }
+      childElement = <BreakableBlock material={material} />;
+      break;
     case 'p': // tilting-floor pit trap; the block itself has the pit cut (HazardPit.jsx)
       childElement = <HazardPit position={position} />;
       break;
@@ -308,6 +315,7 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
 
 {coinElement}
 {options?.drop && <SupplyDrop kind={options.drop} position={position} />}
+{options?.ration && <Ration kind={options.ration} position={position} />}
   
 
       <mesh geometry={boxGeometry} material={transparentMaterial}   name="floor">
