@@ -7,6 +7,15 @@
 //   so `file` is null until they're added (follow-up issue).
 // - enemies: enemy block types, to come (issue #20)
 export const THEMES = {
+  andes: {
+    name: "Andes",
+    sky: { sunPosition: [-0.6, 0.35, -0.8], turbidity: 3, rayleigh: 0.8, mieCoefficient: 0.006 },
+    light: { directional: "#fff1d6", ambient: "#b9c4d6", ambientIntensity: 0.95 },
+    blocks: { floor: "I", accent: "m", stone: "I" }, // interlocking Inca stone (#43)
+    music: { mood: "panpipes and charango, high and airy", file: null },
+    ambience: { mood: "thin mountain wind, distant birds", file: null },
+    enemies: [],
+  },
   sand: {
     name: "Sand",
     sky: { sunPosition: [1, 0.22, -0.4], turbidity: 10, rayleigh: 1.2, mieCoefficient: 0.01 },
