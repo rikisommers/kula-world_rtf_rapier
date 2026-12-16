@@ -21,7 +21,8 @@ import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_L
 // breakable = what its breakable walls are built of (#29: the rifle shoots
 // them out): y clay brick, j red brick, a thin ice.
 const KIT = {
-  Sand: { slippery: null, hazards: ["b", "x"], breakable: "y" },
+  // buried mines off for now (#40): a sand block among hieroglyph floors gives them away
+  Sand: { slippery: null, hazards: ["x"], breakable: "y" },
   Tarmac: { slippery: null, hazards: ["x"], breakable: "j" },
   "Long Grass": { slippery: null, hazards: ["p", "x"], breakable: "j" },
   Moss: { slippery: "u", hazards: ["x", "p"], breakable: "j" },
