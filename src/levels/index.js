@@ -35,6 +35,22 @@ const traps = level({
   end: [0, -1, -22],
 });
 
+// Hieroglyph test (issue #40): a sand road through a small temple court.
+// Walls of bold and text hieroglyph blocks, each block turned at random.
+const temple = level({
+  blocks: [
+    box([-1, 1], [-1, -1], [1, -1], "s"), // start
+    path([[0, -1, -2], [0, -1, -12]], "s"),
+    box([-3, -2], [-1, 1], [-3, -11], "G"), // left wall
+    box([2, 3], [-1, 1], [-3, -11], "T"), // right wall
+    box([-1, 1], [-1, -1], [-5, -9], "G"), // court floor
+    box([-1, 1], [-1, -1], [-7, -7], "T"),
+    box([-3, 3], [-1, 2], [-13, -13], "T"), // back wall
+  ],
+  coins: [[0, -1, -6], [0, -1, -10]],
+  end: [0, -1, -12],
+});
+
 // The levels (issue #21): 3D monument mazes, one per theme and difficulty,
 // generated (generate.js) and baked into baked.js by scripts/bake.mjs with
 // their difficulty. They run easiest to hardest: that's the picker order and
@@ -46,5 +62,6 @@ export const LEVELS = {
   ...Object.fromEntries(ramp.map((id) => [id, BAKED[id]])),
   // a test level for the traps, outside the run
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps, difficulty: measureLevel(traps) },
+  temple: { name: "Test: Hieroglyphs", theme: THEMES.sand, blocks: temple, difficulty: measureLevel(temple) },
 };
 export const RAMP = ramp;

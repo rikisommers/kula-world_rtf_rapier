@@ -21,7 +21,8 @@ import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_L
 // breakable = what its breakable walls are built of (#29: the rifle shoots
 // them out): y clay brick, j red brick, a thin ice.
 const KIT = {
-  Sand: { slippery: null, hazards: ["b", "x"], breakable: "y" },
+  // buried mines off for now (#40): a sand block among hieroglyph floors gives them away
+  Sand: { slippery: null, hazards: ["x"], breakable: "y" },
   Tarmac: { slippery: null, hazards: ["x"], breakable: "j" },
   "Long Grass": { slippery: null, hazards: ["p", "x"], breakable: "j" },
   Moss: { slippery: "u", hazards: ["x", "p"], breakable: "j" },
@@ -85,11 +86,21 @@ const layout = (theme, h, seed) => {
     return list;
   };
   const mats = theme.blocks ?? {};
-  const floor = mats.floor ?? "c";
+  // floor can be one block or several picked by position (sand: hieroglyph
+  // blocks, #40); position, not the seeded random, keeps baked layouts as they were
+  const floorMats = [].concat(mats.floor ?? "c");
+  const floor = floorMats[0];
+  const pick = (list, k) => list[Math.abs(k.reduce((a, b) => a * 31 + b, 7)) % list.length];
+  const floorAt = (...k) => pick(floorMats, k);
   const kit = kitOf(theme);
   const solid = (m) => (m && m !== "u" && m !== "k" ? m : null);
   const accent = solid(mats.accent) ?? solid(mats.extra) ?? floor;
   const stone = solid(mats.extra) ?? accent; // columns, arches, obelisks
+  // a theme can cut its monuments from several stones (sand: hieroglyph
+  // blocks, #40); picked by position, not the seeded random, so the layouts
+  // stay as they were baked
+  const stones = mats.stone ?? [stone];
+  const stoneAt = (...k) => pick(stones, k);
 
   // ---- the planes: how many, how big, which way they face, what they're built as
   // two planes (one portal) at the easy end, three at most: hard levels get
@@ -165,12 +176,12 @@ const layout = (theme, h, seed) => {
     for (let i = 0; i < P.w; i++)
       for (let k = 0; k < P.d; k++) {
         const L = P.lift(i, k);
-        put(S * i, S * k, L, floor, `node ${i},${k}`);
+        put(S * i, S * k, L, floorAt(pi, S * i, S * k), `node ${i},${k}`);
         // some nodes are 3x3 plazas: room to move, and two plazas side by
         // side are only a walk jump apart
         const start = pi === 0 && k === 0 && i === Math.floor(P.w / 2);
         if (start || r() < 0.45 - 0.25 * h) {
-          for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floor);
+          for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floorAt(pi, S * i + du, S * k + dv));
           if (P.facing === "floor") {
             // a trap in the plaza to go round, coins and room for supplies
             const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -186,7 +197,7 @@ const layout = (theme, h, seed) => {
         // the column under the node: down to the lowest terrace, and further
         // under a colonnade or ziggurat
         const depth = P.style === "plaza" ? 0 : L + int(1, 2 + Math.round(h * 2));
-        for (let t = L - 1; t >= L - depth; t--) put(S * i, S * k, t, stone);
+        for (let t = L - 1; t >= L - depth; t--) put(S * i, S * k, t, stoneAt(pi, i, k));
       }
     P.edges.forEach(([p, q]) => {
       const L = Math.min(P.lift(...p), P.lift(...q));
@@ -208,7 +219,7 @@ const layout = (theme, h, seed) => {
       for (let s = 1; s <= len; s++) {
         if (kind === "gap" && s >= from && s < from + gap) continue;
         const u = S * p[0] + du * s, v = S * p[1] + dv * s;
-        const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floor;
+        const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floorAt(pi, u, v);
         put(u, v, L, mat);
         if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L, trap()]);
         else if (P.facing === "floor" && kind !== "slide" && s === 2 && r() < 0.6 && !walled) coinsAt.push([pi, u, v, L]);
@@ -217,8 +228,9 @@ const layout = (theme, h, seed) => {
       // a gateway arch over the middle of the passage
       const mu = S * p[0] + du * 2, mv = S * p[1] + dv * 2;
       if (arch) {
-        for (let t = L + 1; t <= L + 3; t++) [-1, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, t, stone));
-        [-1, 0, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, L + 4, stone));
+        const st = stoneAt(pi, mu, mv);
+        for (let t = L + 1; t <= L + 3; t++) [-1, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, t, st));
+        [-1, 0, 1].forEach((sd) => put(mu + dv * sd, mv + du * sd, L + 4, st));
       }
       // a breakable wall across the middle: a bricked-up gateway under an
       // arch, otherwise a wall two or three high
@@ -232,7 +244,7 @@ const layout = (theme, h, seed) => {
       const tall = int(5, 7 + Math.round(h * 4));
       [[-S, -S], [span[0] + S, -S], [-S, span[1] + S], [span[0] + S, span[1] + S]].forEach(([u, v]) => {
         if (pi === 0 && v < 0) return; // keep the view from the start open
-        for (let t = -1; t < tall; t++) put(u, v, t, stone);
+        for (let t = -1; t < tall; t++) put(u, v, t, stoneAt(pi, u, v));
         put(u, v, tall, accent); // the cap
       });
     }

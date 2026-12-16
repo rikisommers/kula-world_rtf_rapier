@@ -27,6 +27,8 @@ export const MATERIALS = {
   wood: ["n", "#9b6b3d"],
   random: ["r", "#b9b9c9"],
   warp: ["v", "#5b3fd1"],
+  "hieroglyphs bold": ["G", "#b8ab92"],
+  "hieroglyphs text": ["T", "#a39a88"],
   "spike strip": ["x", "#6b6f75"],
   "pit trap": ["p", "#7a8a4a"],
   "buried mine": ["b", "#c9a46a"],
@@ -42,7 +44,7 @@ export const BREAKABLE = new Set(["y", "j", "a"]);
 
 // Brush list: the theme's blocks first, then the rest
 export const paletteFor = (themeId) => {
-  const own = Object.values(THEMES[themeId]?.blocks ?? {});
+  const own = Object.values(THEMES[themeId]?.blocks ?? {}).flat();
   const all = Object.entries(MATERIALS).map(([name, [code]]) => ({ name, code, theme: own.includes(code) }));
   return [...all.filter((m) => m.theme), ...all.filter((m) => !m.theme)];
 };
