@@ -26,6 +26,7 @@ const KIT = {
   "Long Grass": { slippery: null, hazards: ["p", "x"], breakable: "j" },
   Moss: { slippery: "u", hazards: ["x", "p"], breakable: "j" },
   Ice: { slippery: "k", hazards: ["x"], breakable: "a" },
+  Andes: { slippery: null, hazards: ["p", "x"], breakable: "y" }, // adobe walls among the stone (#43)
 };
 const kitOf = (theme) =>
   KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazards: ["p", "x"], breakable: "y" } : { slippery: null, hazards: ["x"], breakable: "y" });

@@ -15,9 +15,11 @@ const LEVELS = [
   { id: "ringPlaza", name: "Tarmac: Ring Plaza", theme: "tarmac", tier: 2, seed: 5 },
   { id: "frozenColonnade", name: "Ice: Frozen Colonnade", theme: "ice", tier: 3, seed: 4 },
   { id: "mossyRuins", name: "Moss: Mossy Ruins", theme: "moss", tier: 3, seed: 6 },
+  { id: "stoneTerraces", name: "Andes: Stone Terraces", theme: "andes", tier: 3, seed: 1 },
   { id: "duneZiggurat", name: "Sand: Dune Ziggurat", theme: "sand", tier: 4, seed: 7 },
   { id: "hangingCourts", name: "Tarmac: Hanging Courts", theme: "tarmac", tier: 5, seed: 3 },
   { id: "sunkenTemple", name: "Moss: Sunken Temple", theme: "moss", tier: 6, seed: 2 },
+  { id: "cuscoWalls", name: "Andes: Cusco Walls", theme: "andes", tier: 6, seed: 4 },
   { id: "monument", name: "Sand: The Monument", theme: "sand", tier: 7, seed: 2 },
 ];
 
