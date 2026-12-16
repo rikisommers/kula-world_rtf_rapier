@@ -7,6 +7,7 @@ import LevelReview from "./LevelReview.jsx";
 import { AFTER } from "./deaths.js";
 import useEditor from "./editor/editorStore.js";
 import EditorToolbar from "./editor/EditorToolbar.jsx";
+import StageToolbar from "./editor/StageToolbar.jsx";
 
 // ------------------------------------------------------------------ panels
 
@@ -352,10 +353,11 @@ export default function Interface() {
   const phase = useGame((state) => state.phase);
   const restart = useGame((state) => state.restart);
   const editing = useEditor((state) => state.editing);
+  const editMode = useEditor((state) => state.mode);
   const inSpecial = useGame((state) => !!state.special);
 
   // Level editor (PR #33): artist tools instead of the game HUD
-  if (editing) return <EditorToolbar />;
+  if (editing) return editMode === "stage" ? <StageToolbar /> : <EditorToolbar />;
 
   return (
     <div className={`interface hud ${inSpecial ? "hud-in-special" : ""}`}>

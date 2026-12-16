@@ -9,6 +9,7 @@ import { THEMES } from "./levels/themes.js";
 import { difficultyLabel, MAX_TIER } from "./levels/difficulty.js";
 import { generateLevel } from "./levels/generate.js";
 import LevelEditor from "./editor/LevelEditor.jsx";
+import StageEditor from "./editor/StageEditor.jsx";
 import useEditor from "./editor/editorStore.js";
 import SpecialStage from "./special/SpecialStage.jsx";
 import { SPECIAL_LABELS } from "./special/tracks.js";
@@ -49,6 +50,7 @@ export default function Experience() {
   const setLevelId = useGame((state) => state.setLevelId);
   const levelVersion = useGame((state) => state.levelVersion);
   const editing = useEditor((s) => s.editing);
+  const editMode = useEditor((s) => s.mode);
   const loadLevel = useGame((state) => state.loadLevel);
   const special = useGame((state) => state.special);
   // Special stages (#42): normally reached through a gate block; these
@@ -109,7 +111,7 @@ export default function Experience() {
           {/* the level stays loaded (hidden) during a special stage, so it
               carries on where it left off when the ball comes back */}
           <group visible={!special}>
-            {editing ? <LevelEditor /> : <Level
+            {editing ? (editMode === "stage" ? <StageEditor /> : <LevelEditor />) : <Level
               key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
               levelId={levelId}
               count={blocksCount}

@@ -23,8 +23,8 @@ const INVULNERABLE = 1.4; // seconds after a hit
 export const useSpecialHud = create(() => ({ coins: 0, target: 0, progress: 0, speed: 0, message: "", hit: 0 }));
 
 // ------------------------------------------------------------------ meshes
-const coinGeometry = new THREE.TorusGeometry(0.26, 0.07, 10, 24);
-const coinMaterial = new THREE.MeshStandardMaterial({ color: "#ffc93c", emissive: "#a86a00", emissiveIntensity: 0.6, metalness: 0.7, roughness: 0.3 });
+export const coinGeometry = new THREE.TorusGeometry(0.26, 0.07, 10, 24);
+export const coinMaterial = new THREE.MeshStandardMaterial({ color: "#ffc93c", emissive: "#a86a00", emissiveIntensity: 0.6, metalness: 0.7, roughness: 0.3 });
 const spikeGeometry = new THREE.ConeGeometry(0.22, 0.8, 8).translate(0, 0.4, 0);
 const spikeMaterial = new THREE.MeshStandardMaterial({ color: "#8a9096", emissive: "#c41d0a", emissiveIntensity: 0.35, metalness: 0.9, roughness: 0.3 });
 const boulderGeometry = new THREE.IcosahedronGeometry(0.9, 1);
@@ -52,7 +52,7 @@ function quadBuilder() {
   };
 }
 
-const at = (track, s, x, y) => {
+export const at = (track, s, x, y) => {
   const out = { pos: new THREE.Vector3(), up: new THREE.Vector3(), fwd: new THREE.Vector3() };
   return track.place(s, x, y, newFrame(), out).pos.clone();
 };
@@ -150,7 +150,7 @@ function hillGeometry(track) {
   return q.build();
 }
 
-function Track({ track }) {
+export function Track({ track }) {
   const geometry = useMemo(() => (track.kind === "tube" ? tubeGeometry(track) : hillGeometry(track)), [track]);
   const material = useMemo(
     () => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, flatShading: track.kind !== "tube" }),
@@ -161,7 +161,7 @@ function Track({ track }) {
 }
 
 // Distant hills round the downhill run, so it isn't floating in the sky
-function Mountains({ track }) {
+export function Mountains({ track }) {
   const peaks = useMemo(() => {
     const list = [];
     for (let s = 0; s < track.length + 80; s += 45) {
@@ -183,7 +183,7 @@ function Mountains({ track }) {
 }
 
 // The finish: a glowing hoop round the tube, or an arch over the hill
-function Finish({ track }) {
+export function Finish({ track }) {
   const frame = useMemo(() => {
     const f = newFrame();
     const out = { pos: new THREE.Vector3(), up: new THREE.Vector3(), fwd: new THREE.Vector3() };
@@ -215,7 +215,7 @@ function Finish({ track }) {
 }
 
 // Spikes (tube) or boulders (hill), one instanced mesh
-function Obstacles({ track }) {
+export function Obstacles({ track }) {
   const ref = useRef();
   const list = track.kind === "tube" ? track.spikes : track.boulders;
   const perItem = track.kind === "tube" ? 3 : 1;
@@ -249,6 +249,22 @@ function Obstacles({ track }) {
 }
 
 // ------------------------------------------------------------------ the stage
+// The scenery round a stage: sky, light, track, finish, obstacles (the level
+// builder's stage mode shows it too)
+export function StageScenery({ track }) {
+  return (
+    <>
+      <Sky {...track.look.sky} />
+      <hemisphereLight args={["#fff4e0", "#5a4a3a", 0.5]} />
+      <directionalLight position={[20, 40, 10]} intensity={0.8} />
+      <Track track={track} />
+      {track.kind === "downhill" && <Mountains track={track} />}
+      <Finish track={track} />
+      <Obstacles track={track} />
+    </>
+  );
+}
+
 export default function SpecialStage({ id }) {
   const track = SPECIALS[id];
   const ballChoice = useGame((s) => s.ball);
@@ -521,13 +537,7 @@ export default function SpecialStage({ id }) {
 
   return (
     <group>
-      <Sky {...track.look.sky} />
-      <hemisphereLight args={["#fff4e0", "#5a4a3a", 0.5]} />
-      <directionalLight position={[20, 40, 10]} intensity={0.8} />
-      <Track track={track} />
-      {track.kind === "downhill" && <Mountains track={track} />}
-      <Finish track={track} />
-      <Obstacles track={track} />
+      <StageScenery track={track} />
       <instancedMesh ref={coinsRef} args={[coinGeometry, coinMaterial, track.coins.length]} frustumCulled={false} />
       <mesh ref={shadow} geometry={shadowGeometry} material={shadowMaterial} renderOrder={1} />
       <group ref={ballGroup}>

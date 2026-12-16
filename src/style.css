@@ -466,3 +466,20 @@ body,
 .hud-in-special .hud-bottom-left,
 .hud-in-special .hud-bottom-right,
 .hud-in-special .hud-top-right { display: none; }
+
+/* ------------------------------------------------ stage mode of the builder (#42) */
+.st-ui .ed-panel { width: 230px; }
+.st-strip { position: absolute; left: 288px; right: 0; bottom: 30px; height: 210px; pointer-events: auto; background: rgba(9, 20, 26, 0.92); border-top: 1px solid rgba(45, 212, 191, 0.35); }
+.st-strip canvas { display: block; }
+.st-zoom { position: absolute; right: 6px; top: 26px; display: flex; gap: 4px; }
+.st-ui .st-zoom button { padding: 1px 7px; background: rgba(9, 20, 26, 0.85); }
+.st-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 3px 0; color: #a7c4c0; font-size: 11px; }
+.st-num { display: flex; align-items: center; gap: 3px; }
+.st-ui input { pointer-events: auto; font: inherit; color: inherit; background: #14232a; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 3px; padding: 2px 4px; }
+.st-num input { width: 62px; text-align: right; }
+.st-text { width: 130px; }
+.st-unit { color: #7aa6a1; font-size: 10px; min-width: 18px; }
+.st-facts { color: #fde68a; margin: 4px 0 6px; font-size: 11px; }
+.st-help { color: #7aa6a1; font-size: 11px; margin: 2px 0 6px; }
+.st-buttons { display: flex; gap: 4px; margin-top: 6px; }
+.st-ui .ed-panel > button { margin-top: 2px; }

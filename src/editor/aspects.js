@@ -90,6 +90,7 @@ export const ASPECTS = [
   // special stage gates (#42): roll onto the block to play the stage
   optionAspect("tubeGate", "Tube run", "◎", "Special", "special", "tube"),
   optionAspect("downhillGate", "Downhill", "⛰", "Special", "special", "downhill"),
+  optionAspect("editedGate", "Edited stage", "✎", "Special", "special", "edited"), // made in stage mode
 ];
 
 export const aspectById = (id) => ASPECTS.find((a) => a.id === id);

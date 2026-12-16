@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SPECIALS } from "./special/tracks.js";
 import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
 import { useKeyboardControls, useGLTF } from "@react-three/drei";
@@ -576,7 +577,7 @@ export default function Player({ positions }) {
     // here when it's over (see the "special" subscription below). Each gate
     // works once per attempt.
     const gate = options.current.get(gridKey(under))?.special;
-    if (gate && !useGame.getState().specialsDone.includes(gridKey(under))) {
+    if (gate && SPECIALS[gate] && !useGame.getState().specialsDone.includes(gridKey(under))) { // (no edited stage made yet: no gate)
       busy.current = true;
       const cell = gridKey(under);
       transporter.current?.play([ball.current, gear.current], () => useGame.getState().enterSpecial(gate, cell));

@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import useGame from "../stores/useGame.jsx";
+import { SPECIALS } from "./tracks.js";
 
 const COLORS = { tube: "#3fe0ff", downhill: "#8dff5a" };
 const hoop = new THREE.TorusGeometry(0.5, 0.06, 12, 48);
@@ -23,7 +24,7 @@ export default function SpecialGate({ kind, position }) {
   const spin = useRef();
   const cell = position.map(Math.round).join(",");
   const used = useGame((s) => s.specialsDone.includes(cell));
-  const m = materialOf(kind);
+  const m = materialOf(SPECIALS[kind]?.kind ?? kind); // coloured by the kind of stage (an edited one too)
   useFrame((_, dt) => {
     if (!used && spin.current) spin.current.rotation.y += dt * 1.6;
   });
