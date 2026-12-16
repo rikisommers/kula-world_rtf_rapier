@@ -34,6 +34,16 @@ const LEVEL_OPTIONS = {
   "Test level": "test",
   ...Object.fromEntries(Object.entries(LEVELS).filter(([id]) => id !== "generated").map(([id, l]) => [rated(l), id])),
   "Generated (see generate level)": "generated",
+  // Bonus stages (#42): played from wherever the ball is, then back to it
+  ...Object.fromEntries(Object.entries(SPECIAL_LABELS).map(([id, label]) => [`Bonus: ${label}`, `special:${id}`])),
+};
+const pickLevel = (id) => {
+  const g = useGame.getState();
+  if (id.startsWith("special:")) {
+    if (g.phase === "ready") g.start();
+    return g.enterSpecial(id.slice(8));
+  }
+  if (id !== g.levelId) g.setLevelId(id); // (also skips the picker being set back after a bonus stage)
 };
 
 const toggleEditor = () => {
@@ -47,7 +57,6 @@ export default function Experience() {
   const blocksCount = useGame((state) => state.blocksCount);
   const blocksSeed = useGame((state) => state.blocksSeed);
   const levelId = useGame((state) => state.levelId);
-  const setLevelId = useGame((state) => state.setLevelId);
   const levelVersion = useGame((state) => state.levelVersion);
   const editing = useEditor((s) => s.editing);
   const editMode = useEditor((s) => s.mode);
@@ -63,7 +72,7 @@ export default function Experience() {
     })])
   ), { collapsed: true });
   const [, setLevelControls] = useControls("level", () => ({
-    level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
+    level: { value: levelId, options: LEVEL_OPTIONS, onChange: pickLevel },
     "edit level (`)": button(() => toggleEditor()),
     // TEMP until the end block finishes levels (#23)
     "finish level (test)": button(() => useGame.getState().finishLevel()),
@@ -98,7 +107,8 @@ export default function Experience() {
   genValues.current = genControls;
 
   // keep the picker in step when "next level" changes the level
-  useEffect(() => { setLevelControls({ level: levelId }); }, [levelId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (and back to the level once a bonus stage picked here is over)
+  useEffect(() => { if (!special) setLevelControls({ level: levelId }); }, [levelId, special]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
