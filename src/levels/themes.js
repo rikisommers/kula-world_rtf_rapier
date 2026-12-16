@@ -11,7 +11,7 @@ export const THEMES = {
     name: "Sand",
     sky: { sunPosition: [1, 0.22, -0.4], turbidity: 10, rayleigh: 1.2, mieCoefficient: 0.01 },
     light: { directional: "#ffd9a0", ambient: "#e8c9a0", ambientIntensity: 0.9 },
-    blocks: { floor: "s", accent: "d", stone: ["G", "T"] }, // hieroglyph stone (#40)
+    blocks: { floor: ["G", "T"], accent: "d", stone: ["G", "T"] }, // hieroglyph stone floors and monuments (#40)
     music: { mood: "warm, slow hand percussion and plucked strings", file: null },
     ambience: { mood: "dry wind, sand hiss", file: null },
     enemies: [],

@@ -85,7 +85,12 @@ const layout = (theme, h, seed) => {
     return list;
   };
   const mats = theme.blocks ?? {};
-  const floor = mats.floor ?? "c";
+  // floor can be one block or several picked by position (sand: hieroglyph
+  // blocks, #40); position, not the seeded random, keeps baked layouts as they were
+  const floorMats = [].concat(mats.floor ?? "c");
+  const floor = floorMats[0];
+  const pick = (list, k) => list[Math.abs(k.reduce((a, b) => a * 31 + b, 7)) % list.length];
+  const floorAt = (...k) => pick(floorMats, k);
   const kit = kitOf(theme);
   const solid = (m) => (m && m !== "u" && m !== "k" ? m : null);
   const accent = solid(mats.accent) ?? solid(mats.extra) ?? floor;
@@ -94,7 +99,7 @@ const layout = (theme, h, seed) => {
   // blocks, #40); picked by position, not the seeded random, so the layouts
   // stay as they were baked
   const stones = mats.stone ?? [stone];
-  const stoneAt = (...k) => stones[Math.abs(k.reduce((a, b) => a * 31 + b, 7)) % stones.length];
+  const stoneAt = (...k) => pick(stones, k);
 
   // ---- the planes: how many, how big, which way they face, what they're built as
   // two planes (one portal) at the easy end, three at most: hard levels get
@@ -170,12 +175,12 @@ const layout = (theme, h, seed) => {
     for (let i = 0; i < P.w; i++)
       for (let k = 0; k < P.d; k++) {
         const L = P.lift(i, k);
-        put(S * i, S * k, L, floor, `node ${i},${k}`);
+        put(S * i, S * k, L, floorAt(pi, S * i, S * k), `node ${i},${k}`);
         // some nodes are 3x3 plazas: room to move, and two plazas side by
         // side are only a walk jump apart
         const start = pi === 0 && k === 0 && i === Math.floor(P.w / 2);
         if (start || r() < 0.45 - 0.25 * h) {
-          for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floor);
+          for (let du = -1; du <= 1; du++) for (let dv = -1; dv <= 1; dv++) put(S * i + du, S * k + dv, L, r() < 0.2 ? accent : floorAt(pi, S * i + du, S * k + dv));
           if (P.facing === "floor") {
             // a trap in the plaza to go round, coins and room for supplies
             const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -213,7 +218,7 @@ const layout = (theme, h, seed) => {
       for (let s = 1; s <= len; s++) {
         if (kind === "gap" && s >= from && s < from + gap) continue;
         const u = S * p[0] + du * s, v = S * p[1] + dv * s;
-        const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floor;
+        const mat = kind === "slide" ? kit.slippery : s === 2 && r() < 0.3 ? accent : floorAt(pi, u, v);
         put(u, v, L, mat);
         if (kind === "trap" && s === 2) hazardsAt.push([pi, u, v, L, trap()]);
         else if (P.facing === "floor" && kind !== "slide" && s === 2 && r() < 0.6 && !walled) coinsAt.push([pi, u, v, L]);
