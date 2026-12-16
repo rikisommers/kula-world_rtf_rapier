@@ -44,7 +44,7 @@ export const BREAKABLE = new Set(["y", "j", "a"]);
 
 // Brush list: the theme's blocks first, then the rest
 export const paletteFor = (themeId) => {
-  const own = Object.values(THEMES[themeId]?.blocks ?? {});
+  const own = Object.values(THEMES[themeId]?.blocks ?? {}).flat();
   const all = Object.entries(MATERIALS).map(([name, [code]]) => ({ name, code, theme: own.includes(code) }));
   return [...all.filter((m) => m.theme), ...all.filter((m) => !m.theme)];
 };

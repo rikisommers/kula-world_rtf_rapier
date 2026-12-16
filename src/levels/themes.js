@@ -1,7 +1,8 @@
 // Level themes (issue #18). Each theme sets the look and sound of a level:
 // - sky: drei <Sky> settings (sun direction and haze give the background colour)
 // - light: directional and ambient light colours
-// - blocks: the block materials the theme is built from (codes as in Level.jsx)
+// - blocks: the block materials the theme is built from (codes as in Level.jsx);
+//   stone (optional) = the blocks its columns, arches and obelisks are cut from
 // - music / ambience: what the level should sound like. No audio files yet,
 //   so `file` is null until they're added (follow-up issue).
 // - enemies: enemy block types, to come (issue #20)
@@ -10,7 +11,7 @@ export const THEMES = {
     name: "Sand",
     sky: { sunPosition: [1, 0.22, -0.4], turbidity: 10, rayleigh: 1.2, mieCoefficient: 0.01 },
     light: { directional: "#ffd9a0", ambient: "#e8c9a0", ambientIntensity: 0.9 },
-    blocks: { floor: "s", accent: "d" },
+    blocks: { floor: "s", accent: "d", stone: ["G", "T"] }, // hieroglyph stone (#40)
     music: { mood: "warm, slow hand percussion and plucked strings", file: null },
     ambience: { mood: "dry wind, sand hiss", file: null },
     enemies: [],

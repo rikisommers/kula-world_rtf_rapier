@@ -27,6 +27,35 @@ def normal_from(g, strength=2.4):
     l = np.sqrt(nx * nx + ny * ny + nz * nz)
     return Image.fromarray(((np.stack([nx / l, ny / l, nz / l], 2) * 0.5 + 0.5) * 255).astype(np.uint8))
 
+# Stone grain (round 2): pits and weathering from a real concrete scan,
+# Concrete_018 (ambientCG, CC0; public/Concrete_018_*), laid over every face so
+# the stone reads as rough-cut rather than smooth. Tiled 2x per face with a
+# different offset per face, greyscale, high-passed so it adds texture without
+# shifting the tone the faces were matched to.
+PUB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../public")
+GRAIN, MOTTLE, PITS = 0.55, 0.35, 0.9
+
+def _hp(a, small, big):
+    im = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
+    lo = lambda r: np.asarray(im.filter(ImageFilter.GaussianBlur(r))).astype(np.float32) / 255 if r else a
+    return lo(small) - lo(big)
+
+def grain(i):
+    def tile(f, mode="L"):
+        a = Image.open(os.path.join(PUB, f)).convert(mode).resize((N // 2, N // 2), Image.LANCZOS)
+        a = np.asarray(a).astype(np.float32) / 255
+        a = np.tile(a, (3, 3))
+        oy, ox = (i * 211) % (N // 2), (i * 337) % (N // 2)
+        return a[oy:oy + N, ox:ox + N]
+    col = tile("Concrete_018_BaseColor.jpg")
+    hgt = tile("Concrete_018_Height.png")
+    return _hp(col, 0, 12), _hp(col, 4, 60), _hp(hgt, 0, 6)
+
+def roughen(g, i):
+    fine, mottle, pits = grain(i)
+    g = g * (1 + GRAIN * fine + MOTTLE * mottle)
+    return np.clip(g, 0, 1), np.clip(g + PITS * pits, 0, 1)  # colour, height for the normal map
+
 def main(src):
     here = os.path.dirname(os.path.abspath(__file__))
     path = lambda cid: os.path.join(src, re.sub(r"[ab]$", "", cid) + ".jpg")
@@ -36,8 +65,9 @@ def main(src):
         col = Image.new("L", (3 * N, 2 * N)); nrm = Image.new("RGB", (3 * N, 2 * N))
         for i, cid in enumerate(faces):
             g = match(patch_spots(grey_flat(path(cid), box[cid])), ref)
+            g, h = roughen(g, i)
             at = ((i % 3) * N, (1 - i // 3) * N)  # UV row 0 is the bottom of the image
-            col.paste(Image.fromarray((g * 255).astype(np.uint8)), at); nrm.paste(normal_from(g), at)
+            col.paste(Image.fromarray((g * 255).astype(np.uint8)), at); nrm.paste(normal_from(h), at)
         col.save(os.path.join(here, f"hieroglyph_{name}_color.jpg"), quality=92)
         nrm.save(os.path.join(here, f"hieroglyph_{name}_normal.jpg"), quality=92)
         print(name, faces)
