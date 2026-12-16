@@ -13,6 +13,7 @@ import { Environment } from '@react-three/drei'
 import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import { useControls } from "leva";
 import { LEVELS } from "./levels/index.js";
+import { IncaControls } from "./IncaControls.jsx";
 
 
 // The ball starts on the block at (0, -1, 0): a plain block there shows as
@@ -336,6 +337,7 @@ const { defaultBlock } = useControls("blocks", {
       random: "r",
       warp: "v",
       "long grass": "h",
+      "inca stone": "I",
     },
   },
 });
@@ -406,6 +408,7 @@ const levelPositions = useMemo(
       <SceneInspector levelRef={level} />
       <DropControls />
       <HealthControls />
+      <IncaControls />
 
       <Player
         objects={meshObjectsRef.current}

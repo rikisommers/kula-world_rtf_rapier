@@ -51,6 +51,7 @@ const useGame = create(subscribeWithSelector((set, get) =>
         review: null, // stats shown on the level review screen (issue #19)
         prizes: [false, false, false, false, false], // level prize slots
         levelBlocks: [],
+        incaVersion: 0, // Inca stone meshes rebuild when this changes (#43)
         levelId: "test", // see src/levels (issue #18); "test" = the original level
 
         setLevelId: (levelId) => set({ levelId, phase: "ready", ...fresh }),

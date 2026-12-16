@@ -51,6 +51,24 @@ const temple = level({
   end: [0, -1, -12],
 });
 
+// Inca stone test (issue #43): a terrace of interlocking stone. A floor
+// court, walls three high on two sides, a step up and a stair on the far
+// wall, so the stone shows on floors, walls, edges and corners.
+const inca = level({
+  blocks: [
+    box([-4, 4], [-1, -1], [1, -9], "I"), // the court
+    box([-5, -5], [-1, 2], [1, -10], "I"), // left wall (to the back wall: corners meeting only at an edge would show a slit)
+    box([5, 5], [-1, 2], [1, -10], "I"), // right wall
+    box([-4, 4], [-1, 2], [-10, -10], "I"), // back wall
+    box([-1, 1], [0, 0], [-7, -9], "I"), // a step up
+    path([[3, 0, -9], [3, 1, -9]], "I"), // a stair to the wall top
+    cube(4, 1, -9, "I"),
+  ],
+  remove: [[0, 0, -10], [0, 1, -10]], // a doorway in the back wall
+  coins: [[0, -1, -3], [-3, -1, -6], [3, -1, -6], [0, 0, -8]],
+  end: [0, -1, -11],
+});
+
 // The levels (issue #21): 3D monument mazes, one per theme and difficulty,
 // generated (generate.js) and baked into baked.js by scripts/bake.mjs with
 // their difficulty. They run easiest to hardest: that's the picker order and
@@ -63,5 +81,6 @@ export const LEVELS = {
   // a test level for the traps, outside the run
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps, difficulty: measureLevel(traps) },
   temple: { name: "Test: Hieroglyphs", theme: THEMES.sand, blocks: temple, difficulty: measureLevel(temple) },
+  inca: { name: "Test: Inca stone", theme: THEMES.andes, blocks: inca, difficulty: measureLevel(inca) },
 };
 export const RAMP = ramp;

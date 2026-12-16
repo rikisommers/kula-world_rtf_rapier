@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
 import WarpPortal from "./WarpPortal.jsx";
+import { incaGeometry, incaMaterial } from "./incaStone.js";
+import useGame from "./stores/useGame.jsx";
 import Pickup from "./Pickup.jsx";
 import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
@@ -92,6 +94,14 @@ function tintedScene(code, gltf, tintIndex) {
     variantScenes.set(key, scene);
   }
   return variantScenes.get(key);
+}
+
+// Inca stone (#43): its own mesh, rebuilt when the Leva "inca stone" settings change
+function IncaBlock({ position }) {
+  useGame((s) => s.incaVersion); // re-render (rebuild) when the settings change
+  const blocks = useGame((s) => s.levelBlocks);
+  if (!blocks.length) return null; // the level's blocks arrive a frame later
+  return <mesh geometry={incaGeometry(position, blocks)} material={incaMaterial} castShadow receiveShadow />;
 }
 
 export default function BlockCube({ 
@@ -271,6 +281,9 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
       );
       break;
     }
+    case 'I': // Inca stone: reshaped to interlock with its neighbours (incaStone.js, #43)
+      childElement = <IncaBlock position={position} />;
+      break;
     case 'v': // warp: swirling portal shader (see WarpPortal.jsx, warp() in Player.jsx)
       childElement = <WarpPortal model={floorModels.v} />;
       break;
