@@ -16,9 +16,37 @@ import bpy, math, random
 
 THEME = "sand70s"
 SUN = (1.0, 0.3, 0.35)  # direction (z up)
-HORIZON = "#f6e8cc"
 BELOW = 500.0  # how far down the land is (m)
-LINE = "#3b2c3e"  # outline colour
+LINE = "#3b2c3e"  # outline colour (moebius)
+
+# Looks to try. STYLE picks one; the rest of the scene is the same.
+#   moebius: pale, flat tones with hard steps, dark outlines (round 2)
+#   foss:    bold, saturated, airbrushed: smooth shading with strong contrast,
+#            hot lit sides, deep blue shadows, a bright rim light (round 3)
+STYLES = {
+    "moebius": dict(
+        horizon="#f6e8cc", smooth=False, outlines=True, rim=None,
+        sky=[(0.0, "#d9a68e"), (0.44, "#e6bfa6"), (0.5, "#f6e8cc"), (0.56, "#e4efd8"), (0.7, "#b9e0d6"), (1.0, "#7cc4c4")],
+        sun_color="#fffdf2", sun_size=0.045, glow=0.35,
+        clouds=0.18, cloud_scale=0.45, cloud_lit="#fffaf0", cloud_shade="#e2d2e2", hard_clouds=True,
+        land=["#e2b590", "#cf9a86"], dunes=True,
+        rock=[(0.0, "#8f7095"), (0.42, "#d99c7e"), (0.6, "#f4d4a6")], rock_haze=0.15,
+        butte=[(0.0, "#a98aa6"), (0.42, "#d6a48e"), (0.62, "#f0cfa8")], butte_haze=0.45,
+        planet=["#f2d8c0", "#e8b8a8", "#f6e6d0", "#d9c0d8", "#f6e6d0"], planet_night="#c4b4d8", planet_sky="#b9e0d6"),
+    "foss": dict(
+        horizon="#ffb347", smooth=True, outlines=False, rim="#7fe8ff",
+        sky=[(0.0, "#3a1420"), (0.44, "#8a3a22"), (0.5, "#ffc35a"), (0.53, "#ff7a2a"), (0.6, "#c8406a"),
+             (0.68, "#1f6fa8"), (0.82, "#0d3f8c"), (1.0, "#06184a")],
+        sun_color="#fff3c0", sun_size=0.05, glow=1.6,
+        clouds=0.3, cloud_scale=0.4, cloud_lit="#ffb070", cloud_shade="#2a3a7a", hard_clouds=False,
+        land=["#5a1e1a", "#7a2e1e"], dunes=False,
+        rock=[(0.0, "#1a1440"), (0.35, "#3a2a6a"), (0.55, "#c0502a"), (0.8, "#ffb050"), (1.0, "#fff0b0")], rock_haze=0.08,
+        butte=[(0.0, "#2a2050"), (0.4, "#5a3060"), (0.6, "#d0602a"), (0.85, "#ffb850")], butte_haze=0.35,
+        planet=["#1aa0a0", "#f08a3a", "#20c0b8", "#e0602a", "#30d0c0"], planet_night="#203060", planet_sky="#1f6fa8"),
+}
+STYLE = "foss"
+S = STYLES[STYLE]
+HORIZON = S["horizon"]
 
 
 def lin(h):
@@ -45,10 +73,9 @@ def unlink_to(ob, coll):
 # ------------------------------------------------------------------ world
 def world():
     t = dict(
-        # down (haze over the far land) - horizon (cream) - up (mint -> turquoise)
-        ramp=[(0.0, "#d9a68e"), (0.44, "#e6bfa6"), (0.5, HORIZON), (0.56, "#e4efd8"), (0.7, "#b9e0d6"), (1.0, "#7cc4c4")],
-        sun=SUN, sun_color="#fffdf2", sun_size=0.045, glow=0.35,
-        clouds=0.18, cloud_scale=0.45, cloud_lit="#fffaf0", cloud_shade="#e2d2e2",
+        ramp=S["sky"],  # down (haze over the far land) - horizon - up
+        sun=SUN, sun_color=S["sun_color"], sun_size=S["sun_size"], glow=S["glow"],
+        clouds=S["clouds"], cloud_scale=S["cloud_scale"], cloud_lit=S["cloud_lit"], cloud_shade=S["cloud_shade"],
         stars=0, aurora=0, horizon=None)
     w = build_world(f"SKY_{THEME}", t)
     nt = w.node_tree
@@ -64,6 +91,8 @@ def world():
     nt.links.new(mp.outputs[0], noise.inputs["Vector"])
     noise.inputs["Detail"].default_value = 2.0
     for n in nt.nodes:
+        if not S["hard_clouds"]:
+            break
         if n.type == "VALTORGB" and n.label == "Cloud colours":
             n.color_ramp.interpolation = "CONSTANT"
         if n.type == "MAP_RANGE" and n.label == "Cover":
@@ -98,15 +127,26 @@ def cel(name, tones, haze=0.0):
         mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -1, 1
         nt.links.new(d.outputs["Value"], mr.inputs["Value"])
         r = nt.nodes.new("ShaderNodeValToRGB"); r.location = (-300, 0); r.label = "Tones: away - toward the sun"
-        cr = r.color_ramp; cr.interpolation = "CONSTANT"
+        cr = r.color_ramp; cr.interpolation = "EASE" if S["smooth"] else "CONSTANT"
         cr.elements[0].position, cr.elements[0].color = tones[0][0], lin(tones[0][1])
         cr.elements[1].position, cr.elements[1].color = tones[1][0], lin(tones[1][1])
         for p, c in tones[2:]:
             e = cr.elements.new(p); e.color = lin(c)
         nt.links.new(mr.outputs[0], r.inputs[0])
+        col = r.outputs["Color"]
+        if S["rim"]:
+            # Foss rim light: a bright edge where the surface turns away from view
+            lw = nt.nodes.new("ShaderNodeLayerWeight"); lw.location = (-500, -250); lw.inputs["Blend"].default_value = 0.25
+            rr = nt.nodes.new("ShaderNodeMapRange"); rr.location = (-300, -250); rr.label = "Rim width"
+            rr.inputs["From Min"].default_value, rr.inputs["From Max"].default_value = 0.55, 0.95
+            nt.links.new(lw.outputs["Facing"], rr.inputs["Value"])
+            rim = nt.nodes.new("ShaderNodeMix"); rim.data_type = "RGBA"; rim.blend_type = "SCREEN"; rim.location = (-150, -100); rim.label = "Rim light"
+            rim.inputs[7].default_value = lin(S["rim"])
+            nt.links.new(rr.outputs[0], rim.inputs[0]); nt.links.new(col, rim.inputs[6])
+            col = rim.outputs[2]
         hz = nt.nodes.new("ShaderNodeMix"); hz.data_type = "RGBA"; hz.location = (0, 0); hz.label = "Haze"
         hz.inputs[0].default_value = haze; hz.inputs[7].default_value = lin(HORIZON)
-        nt.links.new(r.outputs["Color"], hz.inputs[6])
+        nt.links.new(col, hz.inputs[6])
         return hz.outputs[2]
     return emission_material(name, build)
 
@@ -128,6 +168,8 @@ def outline_material():
 
 
 def outline(ob, width):
+    if not S["outlines"]:
+        return
     if len(ob.data.materials) < 2:
         ob.data.materials.append(outline_material())
     s = ob.modifiers.new("outline", "SOLIDIFY")
@@ -190,8 +232,10 @@ def ground(coll):
         wv.inputs["Scale"].default_value = 0.004; wv.inputs["Distortion"].default_value = 5; wv.inputs["Detail"].default_value = 1
         nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
         dn = nt.nodes.new("ShaderNodeValToRGB"); dn.location = (-600, -250); dn.label = "Dune tones"
-        dn.color_ramp.interpolation = "CONSTANT"
-        dn.color_ramp.elements[0].color = lin("#e2b590"); dn.color_ramp.elements[1].position = 0.6; dn.color_ramp.elements[1].color = lin("#cf9a86")
+        dn.color_ramp.interpolation = "CONSTANT" if S["dunes"] else "EASE"
+        dn.color_ramp.elements[0].color = lin(S["land"][0]); dn.color_ramp.elements[1].position = 0.6; dn.color_ramp.elements[1].color = lin(S["land"][1])
+        if not S["dunes"]:
+            wv.inputs["Scale"].default_value = 0.0006  # broad airbrushed swells, not lines
         nt.links.new(wv.outputs["Fac"], dn.inputs[0])
         hz = nt.nodes.new("ShaderNodeMix"); hz.data_type = "RGBA"; hz.location = (-300, 0); hz.label = "Haze with distance"
         hz.inputs[7].default_value = lin(HORIZON)
@@ -213,25 +257,31 @@ def planet(coll):
         sep = nt.nodes.new("ShaderNodeSeparateXYZ"); sep.location = (-900, 100)
         nt.links.new(tc.outputs["Generated"], sep.inputs[0])
         b = nt.nodes.new("ShaderNodeValToRGB"); b.location = (-700, 100); b.label = "Bands (bottom - top)"
-        cr = b.color_ramp; cr.interpolation = "CONSTANT"
-        cr.elements[0].color = lin("#f2d8c0")
-        cr.elements[1].position, cr.elements[1].color = 0.36, lin("#e8b8a8")
-        for p, c in [(0.46, "#f6e6d0"), (0.62, "#d9c0d8"), (0.7, "#f6e6d0")]:
+        cr = b.color_ramp
+        cr.interpolation = "EASE" if S["smooth"] else "CONSTANT"
+        P = S["planet"]
+        cr.elements[0].color = lin(P[0])
+        cr.elements[1].position, cr.elements[1].color = 0.36, lin(P[1])
+        for p, c in [(0.46, P[2]), (0.62, P[3]), (0.7, P[4])]:
             e = cr.elements.new(p); e.color = lin(c)
         nt.links.new(sep.outputs["Z"], b.inputs[0])
         geo = nt.nodes.new("ShaderNodeNewGeometry"); geo.location = (-900, -200)
         d = nt.nodes.new("ShaderNodeVectorMath"); d.operation = "DOT_PRODUCT"; d.location = (-700, -200)
         d.inputs[1].default_value = sun_vec()
         nt.links.new(geo.outputs["Normal"], d.inputs[0])
-        st = nt.nodes.new("ShaderNodeMath"); st.operation = "GREATER_THAN"; st.inputs[1].default_value = -0.15; st.location = (-500, -200)
+        if S["smooth"]:
+            st = nt.nodes.new("ShaderNodeMapRange"); st.location = (-500, -200); st.label = "Terminator"
+            st.inputs["From Min"].default_value, st.inputs["From Max"].default_value = -0.4, 0.2
+        else:
+            st = nt.nodes.new("ShaderNodeMath"); st.operation = "GREATER_THAN"; st.inputs[1].default_value = -0.15; st.location = (-500, -200)
         nt.links.new(d.outputs["Value"], st.inputs[0])
         sh = nt.nodes.new("ShaderNodeMix"); sh.data_type = "RGBA"; sh.blend_type = "MULTIPLY"; sh.location = (-300, 0); sh.label = "Night side"
-        sh.inputs[7].default_value = lin("#c4b4d8")
+        sh.inputs[7].default_value = lin(S["planet_night"])
         inv = nt.nodes.new("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1.0; inv.location = (-400, -200)
         nt.links.new(st.outputs[0], inv.inputs[1]); nt.links.new(inv.outputs[0], sh.inputs[0])
         nt.links.new(b.outputs["Color"], sh.inputs[6])
         hz = nt.nodes.new("ShaderNodeMix"); hz.data_type = "RGBA"; hz.location = (-100, 0); hz.label = "Sky through it"
-        hz.inputs[0].default_value = 0.25; hz.inputs[7].default_value = lin("#b9e0d6")
+        hz.inputs[0].default_value = 0.25; hz.inputs[7].default_value = lin(S["planet_sky"])
         nt.links.new(sh.outputs[2], hz.inputs[6])
         return hz.outputs[2]
     bpy.ops.mesh.primitive_uv_sphere_add(radius=70, segments=96, ring_count=48, location=at(70, 26, 1600))
@@ -265,12 +315,12 @@ def build():
 
     ground(coll)
     # buttes and spires rising from the land far below (tops still under the level)
-    stone_far = cel("SKY_70s_butte", [(0.0, "#a98aa6"), (0.42, "#d6a48e"), (0.62, "#f0cfa8")], haze=0.45)
+    stone_far = cel("SKY_70s_butte", S["butte"], haze=S["butte_haze"])
     for i, (az, d, r, h) in enumerate([(160, 2600, 160, 380), (205, 3200, 220, 330), (300, 2400, 120, 420), (20, 3600, 260, 300), (95, 4200, 200, 360)]):
         a = math.radians(az)
         o = rock_form(f"butte {i}", coll, stone_far, (math.cos(a) * d, math.sin(a) * d, -BELOW), r, h, 0.35, seed=40 + i, flat_top=0.85)
         outline(o, d * 0.0025)
-    stone = cel("SKY_70s_rock", [(0.0, "#8f7095"), (0.42, "#d99c7e"), (0.6, "#f4d4a6")], haze=0.15)
+    stone = cel("SKY_70s_rock", S["rock"], haze=S["rock_haze"])
     for i, (az, d, r, h) in enumerate([(232, 1500, 40, 560), (240, 1650, 28, 470)]):
         a = math.radians(az)
         o = rock_form(f"spire {i}", coll, stone, (math.cos(a) * d, math.sin(a) * d, -BELOW), r, h, 0.85, seed=i + 1, twist=0.5)
