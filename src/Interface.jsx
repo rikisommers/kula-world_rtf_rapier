@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { H } from "./health.js";
 import useGame, { BALLS, playerTracker, ROUND_SECONDS } from "./stores/useGame.jsx";
+import { useSpecialHud } from "./special/SpecialStage.jsx";
+import { SPECIAL_LABELS } from "./special/tracks.js";
 import LevelReview from "./LevelReview.jsx";
 import { AFTER } from "./deaths.js";
 import useEditor from "./editor/editorStore.js";
@@ -38,6 +40,7 @@ function Timer() {
     if (phase !== "playing") return;
     const id = setInterval(() => {
       setLeft((s) => {
+        if (useGame.getState().special) return s; // the clock stops in a special stage (#42)
         if (s <= 1) {
           clearInterval(id);
           useGame.getState().end();
@@ -305,16 +308,57 @@ function Afterlife() {
   );
 }
 
+// Special stage HUD (#42): coins against the target, how far along, and the
+// big messages (GO!, STAGE CLEAR...). Back in the level, the result shows
+// for a few seconds.
+function SpecialHud() {
+  const special = useGame((state) => state.special);
+  const result = useGame((state) => state.specialResult);
+  const { coins, target, progress, message, hit } = useSpecialHud();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!result) return;
+    const id = setTimeout(() => tick((n) => n + 1), 4000);
+    return () => clearTimeout(id);
+  }, [result]);
+  if (!special) {
+    if (!result || Date.now() - result.at > 4000) return null;
+    return (
+      <div className="hud-special-result">
+        <div className="hud-special-title">{SPECIAL_LABELS[result.id]}</div>
+        <div className="hud-special-big">{result.cleared ? "Clear!" : "Back"}</div>
+        <div className="hud-special-sub">{result.coins} coins · +{result.points} points</div>
+      </div>
+    );
+  }
+  return (
+    <div className="hud-special">
+      <Panel label={SPECIAL_LABELS[special.id]} className="hud-special-panel">
+        <div className={`hud-value big ${coins >= target ? "hud-special-met" : ""}`} key={hit}>
+          {pad(coins, 3)}
+          <span className="hud-dim"> / {pad(target, 3)}</span>
+        </div>
+        <div className="hud-bar">
+          <div style={{ width: `${Math.min(1, progress) * 100}%` }} />
+        </div>
+      </Panel>
+      {message && <div className="hud-special-message" key={message}>{message}</div>}
+      <div className="hud-special-keys">A / D steer · Space jump</div>
+    </div>
+  );
+}
+
 export default function Interface() {
   const phase = useGame((state) => state.phase);
   const restart = useGame((state) => state.restart);
   const editing = useEditor((state) => state.editing);
+  const inSpecial = useGame((state) => !!state.special);
 
   // Level editor (PR #33): artist tools instead of the game HUD
   if (editing) return <EditorToolbar />;
 
   return (
-    <div className="interface hud">
+    <div className={`interface hud ${inSpecial ? "hud-in-special" : ""}`}>
       <div className="hud-top">
         <Timer />
       </div>
@@ -334,6 +378,7 @@ export default function Interface() {
         <Map />
       </div>
 
+      <SpecialHud />
       {phase === "review" && <LevelReview />}
       <Afterlife />
 

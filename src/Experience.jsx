@@ -10,6 +10,8 @@ import { difficultyLabel, MAX_TIER } from "./levels/difficulty.js";
 import { generateLevel } from "./levels/generate.js";
 import LevelEditor from "./editor/LevelEditor.jsx";
 import useEditor from "./editor/editorStore.js";
+import SpecialStage from "./special/SpecialStage.jsx";
+import { SPECIAL_LABELS } from "./special/tracks.js";
 
 // Difficulty of each level (issue #21, measured in levels/index.js), shown in
 // the picker: "Sand: Dune Steps · difficulty 2 (3.4)"
@@ -48,6 +50,16 @@ export default function Experience() {
   const levelVersion = useGame((state) => state.levelVersion);
   const editing = useEditor((s) => s.editing);
   const loadLevel = useGame((state) => state.loadLevel);
+  const special = useGame((state) => state.special);
+  // Special stages (#42): normally reached through a gate block; these
+  // buttons go straight in (and come back to where the ball is)
+  useControls("special stages", () => Object.fromEntries(
+    Object.entries(SPECIAL_LABELS).map(([id, label]) => [`play ${label}`, button(() => {
+      const g = useGame.getState();
+      if (g.phase === "ready") g.start();
+      g.enterSpecial(id);
+    })])
+  ), { collapsed: true });
   const [, setLevelControls] = useControls("level", () => ({
     level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
     "edit level (`)": button(() => toggleEditor()),
@@ -94,12 +106,17 @@ export default function Experience() {
         <group> 
 
           <Lights />
-          {editing ? <LevelEditor /> : <Level
-            key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
-            levelId={levelId}
-            count={blocksCount}
-            seed={blocksSeed}
-          />}
+          {/* the level stays loaded (hidden) during a special stage, so it
+              carries on where it left off when the ball comes back */}
+          <group visible={!special}>
+            {editing ? <LevelEditor /> : <Level
+              key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
+              levelId={levelId}
+              count={blocksCount}
+              seed={blocksSeed}
+            />}
+          </group>
+          {special && !editing && <SpecialStage key={special.startedAt} id={special.id} />}
 
           </group>
 

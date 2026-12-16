@@ -35,16 +35,42 @@ const traps = level({
   end: [0, -1, -22],
 });
 
+// Special stages test (issue #42): a short road with a gate either side,
+// the tube run on the left and the downhill race on the right
+const specials = level({
+  blocks: [
+    box([-1, 1], [-1, -1], [1, -1], "t"),
+    path([[0, -1, -2], [0, -1, -8]], "t"),
+    path([[-1, -1, -4], [-3, -1, -4]], "s"),
+    path([[1, -1, -4], [3, -1, -4]], "m"),
+    cube(-3, -1, -4, "s", false, { special: "tube" }),
+    cube(3, -1, -4, "m", false, { special: "downhill" }),
+  ],
+  coins: [[0, -1, -3], [0, -1, -6]],
+  end: [0, -1, -9],
+});
+
+// One gate per generated level (#42), on the coin block furthest from the
+// start (coins are only placed where the ball can get to). The stages take
+// turns: tube run, then downhill race.
+const withGate = (blocks, kind) => {
+  const coins = blocks.filter((b) => b[3] === "cube" && b[5] === true);
+  if (!coins.length) return blocks;
+  const far = coins.reduce((a, b) => (Math.hypot(b[0], b[1] + 1, b[2]) > Math.hypot(a[0], a[1] + 1, a[2]) ? b : a));
+  return blocks.map((b) => (b === far ? [b[0], b[1], b[2], b[3], b[4], b[5], { ...(b[6] || {}), special: kind }] : b));
+};
+
 // The levels (issue #21): 3D monument mazes, one per theme and difficulty,
 // generated (generate.js) and baked into baked.js by scripts/bake.mjs with
 // their difficulty. They run easiest to hardest: that's the picker order and
 // the "next level" order, so a run ramps up from difficulty 1 to 7.
-const BAKED = Object.fromEntries(BAKED_LEVELS.map((l) => [l.id, { name: l.name, theme: THEMES[l.theme], blocks: l.blocks, difficulty: l.difficulty }]));
+const BAKED = Object.fromEntries(BAKED_LEVELS.map((l, i) => [l.id, { name: l.name, theme: THEMES[l.theme], blocks: withGate(l.blocks, i % 2 ? "downhill" : "tube"), difficulty: l.difficulty }]));
 const ramp = Object.keys(BAKED).sort((a, b) => BAKED[a].difficulty.score - BAKED[b].difficulty.score);
 
 export const LEVELS = {
   ...Object.fromEntries(ramp.map((id) => [id, BAKED[id]])),
   // a test level for the traps, outside the run
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps, difficulty: measureLevel(traps) },
+  specials: { name: "Test: Special stages", theme: THEMES.garden, blocks: specials, difficulty: measureLevel(specials) },
 };
 export const RAMP = ramp;

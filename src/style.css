@@ -445,3 +445,24 @@ body,
 @keyframes afterlife-card { from { opacity: 0; transform: translateY(18px); letter-spacing: 0.4em; } to { opacity: 1; transform: none; } }
 @keyframes afterlife-skip { from { opacity: 0.25; } to { opacity: 0.8; } }
 @keyframes afterlife-white { from { opacity: 0; } to { opacity: 1; } }
+
+/* Special stages (#42) */
+.hud-special { position: absolute; inset: 0; pointer-events: none; }
+.hud-special-panel { position: absolute; top: 128px; left: 50%; transform: translateX(-50%); min-width: 180px; text-align: center; }
+.hud-special-met { color: var(--hud-accent); }
+.hud-special-message,
+.hud-special-big { font-family: "Bebas Neue", sans-serif; letter-spacing: 0.2em; color: #fff;
+  text-shadow: 0 0 18px rgba(255, 200, 90, 0.9), 0 2px 6px rgba(0, 0, 0, 0.6); }
+.hud-special-message { position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 84px; line-height: 1;
+  animation: special-pop 0.35s ease-out both; }
+.hud-special-keys { position: absolute; bottom: 120px; left: 0; right: 0; text-align: center; font-size: 12px; letter-spacing: 0.2em;
+  text-transform: uppercase; color: #fff; opacity: 0.75; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+.hud-special-result { position: absolute; top: 30%; left: 0; right: 0; text-align: center; pointer-events: none;
+  animation: special-pop 0.35s ease-out both; }
+.hud-special-big { font-size: 72px; line-height: 1; }
+.hud-special-title,
+.hud-special-sub { font-size: 16px; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
+@keyframes special-pop { from { transform: scale(1.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.hud-in-special .hud-bottom-left,
+.hud-in-special .hud-bottom-right,
+.hud-in-special .hud-top-right { display: none; }

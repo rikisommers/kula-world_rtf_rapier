@@ -23,7 +23,12 @@ export const ROUND_SECONDS = 120; // time limit per level
 export const LEVEL_ORDER = RAMP; // "next level" order: easiest to hardest (issue #21)
 const TIME_BONUS = 10; // points per second left
 
-const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, holstered: false, droppedGun: null, broken: [], blockHits: {}, health: 100, effects: {}, hitAt: 0, timeAdded: 0 };
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, holstered: false, droppedGun: null, broken: [], blockHits: {}, health: 100, effects: {}, hitAt: 0, timeAdded: 0, special: null, specialsDone: [], specialResult: null };
+
+// Special stages (issue #42): points per coin, and the bonus for collecting
+// the stage's target number of coins
+export const SPECIAL_COIN_POINTS = 20;
+export const SPECIAL_CLEAR_BONUS = 1000;
 
 // Supply drops (issue #30): what each crate holds
 export const DROP_ROUNDS = 30;
@@ -106,6 +111,30 @@ const useGame = create(subscribeWithSelector((set, get) =>
 
         // After-death scene (#27): { kind, label, at, duration } while it plays
         afterlife: null,
+
+        // ------------------------------ SPECIAL STAGES (issue #42)
+        // A gate block sends the ball to a special stage; when it's over the
+        // ball comes back to the gate. The level stays loaded (hidden) and
+        // its clock stops while you're away.
+        special: null, // { id, cell: "x,y,z" | null, startedAt } while in one
+        specialsDone: [], // gate cells used this attempt (each works once)
+        specialResult: null, // { id, coins, cleared, points, at } shown back in the level
+        enterSpecial: (id, cell = null) =>
+          set((state) => (state.special ? {} : { special: { id, cell, startedAt: Date.now() }, specialResult: null })),
+        // The stage is over: score it, mark the gate used, restart the clock
+        leaveSpecial: ({ coins = 0, cleared = false } = {}) =>
+          set((state) => {
+            if (!state.special) return {};
+            const points = coins * SPECIAL_COIN_POINTS + (cleared ? SPECIAL_CLEAR_BONUS : 0);
+            const away = Date.now() - state.special.startedAt;
+            return {
+              special: null,
+              specialsDone: state.special.cell ? [...state.specialsDone, state.special.cell] : state.specialsDone,
+              specialResult: { id: state.special.id, coins, cleared, points, at: Date.now() },
+              points: state.points + points,
+              startTime: state.startTime + away,
+            };
+          }),
 
         // ------------------------------ WEAPON (issues #29, #30)
         gun: false,

@@ -212,7 +212,7 @@ const shadowGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 // TEMP: ball skins baked in Blender (design/blender/kula_assets.blend).
 // Picked with the HUD player select (Q / E or 1-4).
-const BALL_MODELS = {
+export const BALL_MODELS = {
   basketball: "./ball-basketball.glb",
   tennis: "./ball-tennis.glb",
   sky: "./ball-sky.glb",
@@ -572,6 +572,16 @@ export default function Player({ positions }) {
     const { up } = axesOf(g.quaternion);
     const under = g.position.clone().sub(up);
     lastSafe.current.copy(g.position);
+    // Special stage gate (#42): beam out to the stage; the ball comes back
+    // here when it's over (see the "special" subscription below). Each gate
+    // works once per attempt.
+    const gate = options.current.get(gridKey(under))?.special;
+    if (gate && !useGame.getState().specialsDone.includes(gridKey(under))) {
+      busy.current = true;
+      const cell = gridKey(under);
+      transporter.current?.play([ball.current, gear.current], () => useGame.getState().enterSpecial(gate, cell));
+      return;
+    }
     // End pad (#23): with every key found, beam out to the review screen.
     // Locked, the pad flashes red and the ball carries on (StartEnd.jsx).
     if (blockType(under) === "end" && exitOpen()) {
@@ -1323,6 +1333,22 @@ export default function Player({ positions }) {
       }
     );
 
+    // Back from a special stage (#42): the ball reappears on the gate
+    const unsubscribeSpecial = useGame.subscribe(
+      (state) => state.special,
+      (special, was) => {
+        if (special || !was || !group.current) return;
+        transporter.current?.clear();
+        timeline.current?.kill();
+        timeline.current = null;
+        queued.current = null;
+        busy.current = false;
+        camFollow.current = null; // snap the camera back behind the ball
+        lastPosition.current.copy(group.current.position);
+        startIdle();
+      }
+    );
+
     const unsubscribeAny = subscribeKeys(() => start());
 
     const onPress = (selector, action) =>
@@ -1340,6 +1366,7 @@ export default function Player({ positions }) {
 
     return () => {
       unsubscribePhase();
+      unsubscribeSpecial();
       unsubscribeAny();
       unsubscribers.forEach((u) => u());
       timeline.current?.kill();
@@ -1351,6 +1378,8 @@ export default function Player({ positions }) {
   useFrame((state, delta) => {
     const g = group.current;
     if (!g) return;
+    // In a special stage (#42) the stage moves the camera; the ball waits
+    if (useGame.getState().special) return;
     const dt = Math.min(delta, 1 / 30);
 
     // Holding forward keeps rolling tile after tile

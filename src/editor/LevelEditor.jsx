@@ -36,6 +36,8 @@ const crateGunMaterial = new THREE.MeshStandardMaterial({ color: "#a9835a", roug
 const crateAmmoMaterial = new THREE.MeshStandardMaterial({ color: "#8f7a4e", roughness: 0.9 });
 const rationMarker = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16);
 const rationMaterial = new THREE.MeshStandardMaterial({ color: "#6b6a3a", roughness: 0.7, metalness: 0.3 });
+const gateMarker = new THREE.TorusGeometry(0.4, 0.05, 8, 32);
+const gateMaterials = { tube: new THREE.MeshBasicMaterial({ color: "#3fe0ff" }), downhill: new THREE.MeshBasicMaterial({ color: "#8dff5a" }) };
 
 const TOOL_COLOR = { draw: "#38bdf8", erase: "#ef4444", paint: "#f59e0b", aspect: "#a855f7", select: "#facc15" };
 export const TOOL_KEYS = { KeyV: "select", KeyB: "draw", KeyE: "erase", KeyG: "paint", KeyA: "aspect" };
@@ -324,6 +326,10 @@ export default function LevelEditor() {
       {/* drop blocks: a cardboard crate stands on top (the drone flies it in during play) */}
       {blocks.filter((b) => b[6]?.drop).map((b) => (
         <mesh key={`drop:${cellKey(b)}`} position={[b[0], b[1] + 0.68, b[2]]} geometry={crateMarker} material={b[6].drop === "gun" ? crateGunMaterial : crateAmmoMaterial} />
+      ))}
+      {/* special stage gates (#42): a hoop on the block */}
+      {blocks.filter((b) => b[6]?.special).map((b) => (
+        <mesh key={`gate:${cellKey(b)}`} position={[b[0], b[1] + 0.95, b[2]]} geometry={gateMarker} material={gateMaterials[b[6].special] ?? gateMaterials.tube} />
       ))}
       {/* ration blocks: a small khaki marker (the real item shows in play) */}
       {blocks.filter((b) => b[6]?.ration).map((b) => (
