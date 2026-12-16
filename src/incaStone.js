@@ -1,27 +1,14 @@
-// Inca stone blocks (issue #43): plain cubes reshaped so neighbouring blocks
-// interlock like the fitted stone walls of Cusco. Ported from the Blender
-// concept (GR_Inca_Morph in design/blender/kula_assets.blend).
-//
-// Every vertex is moved by one field sampled at its WORLD position, so two
-// blocks sharing a face move it the same way: whatever shapes come out, they
-// always fit. Each block's mesh is built once on the CPU (static, no per-frame
-// cost); the fine hammer-dressed pecking is a bump in the fragment shader.
-//   interlock: joints between two stone blocks shift sideways in steps
-//            (smooth square waves), so they run in L-shapes instead of
-//            straight grid lines. Only shared joints shift: a face with
-//            nothing against it stays flat, so nothing looks warped.
-//   round:   each block's edges roll over into a hairline joint
-//   facets:  chiselled planes (the Voronoi distortion from cubes.blend),
-//            real geometry, so they show on edges and silhouettes too
-//   pecks (shader): hammer marks
+// Inca stone blocks (issue #43): dressed stone cubes with rounded edges and
+// corners and chiselled Voronoi facets (the Voronoi distortion from
+// cubes.blend). Each block's mesh is built once on the CPU (no per-frame
+// cost). The facets are sampled at WORLD position, so faces two blocks share
+// agree; the fine hammer pecking is a bump in the fragment shader.
 // The ball still moves on the grid: faces move a few cm at most.
 import * as THREE from "three";
 
 // ------------------------------------------------------------------ settings
 export const INCA = {
-  jog: 0.2, // how far vertical joints step sideways (m)
-  jogUp: 0.15, // how far horizontal joints step up and down (m)
-  round: 0.02, // edge roll into the joint (m)
+  round: 0.07, // radius of the rounded edges and corners (m)
   facets: 1.4, // chiselled planes (geometry)
   facetSize: 0.35, // their size (m)
   pecks: 0.6, // hammer marks (shader)
@@ -29,50 +16,8 @@ export const INCA = {
   version: 0, // bumped when a setting changes: meshes rebuild
 };
 
-// ------------------------------------------------------------------ noise
-// 3D gradient (Perlin) noise, about -1..1
-const P = new Uint8Array(512);
-{
-  const p = [...Array(256).keys()];
-  let s = 43;
-  for (let i = 255; i > 0; i--) {
-    s = (s * 16807) % 2147483647;
-    const j = s % (i + 1);
-    [p[i], p[j]] = [p[j], p[i]];
-  }
-  for (let i = 0; i < 512; i++) P[i] = p[i & 255];
-}
-const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-const grad = (h, x, y, z) => {
-  const u = (h & 15) < 8 ? x : y;
-  const v = (h & 15) < 4 ? y : (h & 15) === 12 || (h & 15) === 14 ? x : z;
-  return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
-};
-export function perlin(x, y, z) {
-  const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
-  x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
-  const u = fade(x), v = fade(y), w = fade(z);
-  const A = P[X] + Y, AA = P[A] + Z, AB = P[A + 1] + Z, B = P[X + 1] + Y, BA = P[B] + Z, BB = P[B + 1] + Z;
-  const l = (a, b, t) => a + t * (b - a);
-  return l(
-    l(l(grad(P[AA], x, y, z), grad(P[BA], x - 1, y, z), u), l(grad(P[AB], x, y - 1, z), grad(P[BB], x - 1, y - 1, z), u), v),
-    l(l(grad(P[AA + 1], x, y, z - 1), grad(P[BA + 1], x - 1, y, z - 1), u), l(grad(P[AB + 1], x, y - 1, z - 1), grad(P[BB + 1], x - 1, y - 1, z - 1), u), v),
-    w
-  );
-}
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// ------------------------------------------------------------------ the field
-// A joint-shaping term: steps between -1 and 1 twice per metre along `c`, at
-// a place (and strength) that drift smoothly through the world. Continuous
-// everywhere, so nothing jumps where blocks meet.
-const TAU = Math.PI * 2;
-const notchTerm = (c, wx, wy, wz, salt) => {
-  const s = salt * 17.31 + INCA.seed * 3.7;
-  const phase = 0.5 + 0.5 * perlin(wx * 0.9 + s, wy * 0.9 + 41, wz * 0.9);
-  const amp = Math.max(-1, Math.min(1, perlin(wx * 0.8 + 11, wy * 0.8 + s, wz * 0.8 + 7) * 2.5));
-  return amp * Math.tanh(4 * Math.sin(TAU * (c - phase)));
-};
 // Voronoi in 3D: second-nearest distance, chebychev (square cells), like
 // cubes.blend's Voronoi.003. Hash per cell from integer coordinates.
 const hash3 = (x, y, z, k) => {
@@ -94,51 +39,45 @@ const voronoiF2 = (x, y, z) => {
   }
   return f2;
 };
-// The facet relief, one copy per axis (moves faces across that axis). Only
-// faces across the axis need it, so it fades in over the last 6 cm toward
-// them (`a` = |local coordinate| on that axis) and is skipped elsewhere.
+// The facet relief, one copy per axis (moves the faces across that axis,
+// faded in over the rounded edge by displace(); skipped deep inside)
 const facets = (wx, wy, wz, salt, a) => {
-  if (a < 0.44) return 0;
+  if (a < 0.3) return 0;
   const k = 1 / INCA.facetSize, o = salt * 31.7;
-  return smoothstep(0.44, 0.5, a) * (voronoiF2(wx * k + o, wy * k + o * 0.7, wz * k + o * 1.3) - 0.48) * 0.5 * INCA.facets / 9;
+  return (voronoiF2(wx * k + o, wy * k + o * 0.7, wz * k + o * 1.3) - 0.48) * 0.5 * INCA.facets / 9;
 };
 
-// Displaced position of local point l on the block centred at c (both
-// Vector3). gate(axis, l) = how much the interlock may shift that axis here
-// (0..1, from which neighbours are stone; see gateOf).
-function displace(l, c, out, round, gate) {
+// The stone surface point for point l on the block's cube (centred at c):
+// pulled onto a rounded box (radius R), then moved by the facets. Returns
+// how far from a rounded edge it is (0 in the joint, 1 on the flat).
+const _q = [0, 0, 0];
+function displace(l, c, out, R) {
   const wx = c.x + l.x, wy = c.y + l.y, wz = c.z + l.z;
   const ax = Math.abs(l.x), ay = Math.abs(l.y), az = Math.abs(l.z);
-  // round: distance to the nearest edge of this face, rolled over into the joint
-  const med = ax + ay + az - Math.max(ax, ay, az) - Math.min(ax, ay, az);
-  const R = round;
-  const t = R > 0 ? Math.min(1, Math.max(0, (0.5 - med) / R)) : 1;
-  const inset = R * (1 - Math.sqrt(1 - (1 - t) * (1 - t)));
-  // inward along the face normal, or the corner's diagonal (from position
-  // only, so the faces meeting at an edge agree)
-  let dx = ax > 0.4999 ? Math.sign(l.x) : 0, dy = ay > 0.4999 ? Math.sign(l.y) : 0, dz = az > 0.4999 ? Math.sign(l.z) : 0;
-  const dl = Math.hypot(dx, dy, dz) || 1;
-  // interlock: each axis shifts near the joints across it, where they're shared
-  const fx = INCA.jog * gate(0, l) * smoothstep(0.12, 0.5, ax) * 0.5 * (notchTerm(wy, wx, wy, wz, 1) + notchTerm(wz, wx, wy, wz, 2));
-  const fy = INCA.jogUp * gate(1, l) * smoothstep(0.12, 0.5, ay) * 0.5 * (notchTerm(wx, wx, wy, wz, 3) + notchTerm(wz, wx, wy, wz, 4));
-  const fz = INCA.jog * gate(2, l) * smoothstep(0.12, 0.5, az) * 0.5 * (notchTerm(wx, wx, wy, wz, 5) + notchTerm(wy, wx, wy, wz, 6));
+  const m = 0.5 - R;
+  _q[0] = Math.max(-m, Math.min(m, l.x)); _q[1] = Math.max(-m, Math.min(m, l.y)); _q[2] = Math.max(-m, Math.min(m, l.z));
+  const dx = l.x - _q[0], dy = l.y - _q[1], dz = l.z - _q[2];
+  const d = Math.hypot(dx, dy, dz) || 1;
+  const k = R > 0 ? R / d : 0;
   out.set(
-    l.x - (inset * dx) / dl + fx + facets(wx, wy, wz, 1, ax),
-    l.y - (inset * dy) / dl + fy + facets(wx, wy, wz, 2, ay),
-    l.z - (inset * dz) / dl + fz + facets(wx, wy, wz, 3, az)
+    _q[0] + dx * k + facets(wx, wy, wz, 1, ax) * smoothstep(0.5 - R, 0.5, ax),
+    _q[1] + dy * k + facets(wx, wy, wz, 2, ay) * smoothstep(0.5 - R, 0.5, ay),
+    _q[2] + dz * k + facets(wx, wy, wz, 3, az) * smoothstep(0.5 - R, 0.5, az)
   );
-  return t; // 0 at the joint, 1 on the face: darkens the joint
+  const med = ax + ay + az - Math.max(ax, ay, az) - Math.min(ax, ay, az);
+  return R > 0 ? Math.min(1, Math.max(0, (0.5 - med) / R)) : 1;
 }
 
 // ------------------------------------------------------------------ meshes
 // Grid lines across a face: closer together at the edges, where the round is
-const STEPS = (() => {
-  const inner = 14;
-  const a = [-0.5, -0.495, -0.485, -0.47];
-  for (let i = 0; i <= inner; i++) a.push(-0.44 + (0.88 * i) / inner);
-  a.push(0.47, 0.485, 0.495, 0.5);
+const stepsFor = (R) => {
+  const band = Math.max(R, 0.02) * 1.15, inner = 10, edge = 5;
+  const a = [];
+  for (let i = 0; i < edge; i++) a.push(-0.5 + band * (1 - Math.cos((Math.PI / 2) * (i / edge))));
+  for (let i = 0; i <= inner; i++) a.push(-0.5 + band + ((1 - 2 * band) * i) / inner);
+  for (let i = edge - 1; i >= 0; i--) a.push(-a[i]);
   return a;
-})();
+};
 const FACES = [
   [[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
   [[0, 1, 0], [1, 0, 0], [0, 0, -1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
@@ -154,80 +93,22 @@ const cells = (blocks) => {
   return cellsOf.get(blocks);
 };
 const k3 = (x, y, z) => `${x},${y},${z}`;
-const enclosed = (map, x, y, z) => FACES.every(([n]) => map.has(k3(x + n[0], y + n[1], z + n[2])));
 
-// The interlock gate for the block at c. Along an axis, the joint plane on
-// one side of the block (between this cell and the next) shifts where both
-// cells are stone; not where stone meets air (open faces and their edges and
-// corners stay straight) or another kind of block (it would open a gap).
-// Near the edge of its column a vertex blends to the value shared by all the
-// columns meeting there: it shifts if one is a stone pair and none is stone
-// against something else.
-// Every block works that out the same way at the same point, so neighbours
-// still meet exactly.
-const AX = [[0, 1, 2], [1, 0, 2], [2, 0, 1]]; // axis, then the two across it
-function gateOf(map, c) {
-  const isI = (p) => map.get(k3(p[0], p[1], p[2])) === "I";
-  const table = new Int8Array(54).fill(9); // axis, side, du, dv -> 1 / 0 / -1
-  const pair = (axis, side, du, dv) => {
-    const key = ((axis * 2 + (side > 0 ? 1 : 0)) * 3 + du + 1) * 3 + dv + 1;
-    if (table[key] === 9) {
-      const [a, u, v] = AX[axis];
-      const p = [c[0], c[1], c[2]];
-      p[u] += du; p[v] += dv;
-      const q = [...p];
-      q[a] += side;
-      const a1 = isI(p), a2 = isI(q), s1 = map.has(k3(p[0], p[1], p[2])), s2 = map.has(k3(q[0], q[1], q[2]));
-      // stone pair: shift / stone against anything else (an open face or
-      // another kind of block): hold still / no stone: no say
-      table[key] = a1 && a2 ? 1 : a1 || a2 ? -1 : 0;
-    }
-    return table[key];
-  };
-  const comb2 = (a, b) => (a < 0 || b < 0 ? 0 : Math.max(a, b));
-  const comb4 = (a, b, c, d) => (a < 0 || b < 0 || c < 0 || d < 0 ? 0 : Math.max(a, b, c, d));
-  const L = [0, 0, 0];
-  return (axis, l) => {
-    L[0] = l.x; L[1] = l.y; L[2] = l.z;
-    const [a, u, v] = AX[axis];
-    const side = Math.sign(L[a]);
-    if (!side) return 0;
-    const su = Math.sign(L[u]) || 1, sv = Math.sign(L[v]) || 1;
-    const bu = smoothstep(0.3, 0.5, Math.abs(L[u])), bv = smoothstep(0.3, 0.5, Math.abs(L[v]));
-    const p0 = pair(axis, side, 0, 0), pu = pair(axis, side, su, 0), pv = pair(axis, side, 0, sv);
-    const g0 = Math.max(0, p0);
-    const gu = comb2(p0, pu);
-    const gv = comb2(p0, pv);
-    const guv = comb4(p0, pu, pv, pair(axis, side, su, sv));
-    return g0 * (1 - bu) * (1 - bv) + gu * bu * (1 - bv) + gv * (1 - bu) * bv + guv * bu * bv;
-  };
-}
-
-// The block at grid cell [x, y, z]: its own mesh (shapes depend on where it
-// is). `blocks` = the level's blocks, to know which faces are against others.
-//   open face (nothing next to it): the dressed stone surface
-//   face against a block: a dark joint face, bent by the same field but not
-//     rounded, so it fills the joint behind the rounded edges exactly (seen
-//     as a hairline). Two Inca blocks share it, so only one builds it.
-//   a block with no open face builds nothing
+// The block at grid cell [x, y, z]: its own mesh (the facets depend on where
+// it is). `blocks` = the level's blocks: a block with nothing open around it
+// builds nothing. Faces against another block are built too: their rounded
+// edges make the lower half of the groove between the two stones.
 export function incaGeometry([x, y, z], blocks = []) {
   const map = cells(blocks);
   const open = FACES.map(([n]) => !map.has(k3(x + n[0], y + n[1], z + n[2])));
   const anyOpen = open.some(Boolean);
-  const build = FACES.map(([n], f) => {
-    if (open[f]) return "stone";
-    if (!anyOpen) return null;
-    const nx = x + n[0], ny = y + n[1], nz = z + n[2];
-    const shared = map.get(k3(nx, ny, nz)) === "I" && !enclosed(map, nx, ny, nz);
-    return !shared || n[0] + n[1] + n[2] > 0 ? "joint" : null;
-  });
-  const key = `${x},${y},${z}:${blocks.length}:${build.map((b) => (b ? b[0] : "-")).join("")}:${INCA.version}`;
+  const key = `${x},${y},${z}:${anyOpen}:${INCA.version}`;
   if (cache.has(key)) return cache.get(key);
   _c.set(x, y, z);
-  const gate = gateOf(map, [x, y, z]);
+  const STEPS = stepsFor(INCA.round);
   const pos = [], ao = [], idx = [];
-  const grid = (nn, uu, vv, joint) => {
-    const S = STEPS; // joint faces too: their edges must follow the stone's exactly
+  const grid = (nn, uu, vv) => {
+    const S = STEPS; // faces that meet share their edge points exactly
     const n = S.length, base = pos.length / 3;
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
@@ -236,9 +117,9 @@ export function incaGeometry([x, y, z], blocks = []) {
           nn[1] * 0.5 + uu[1] * S[i] + vv[1] * S[j],
           nn[2] * 0.5 + uu[2] * S[i] + vv[2] * S[j]
         );
-        const t = displace(_l, _c, _o, joint ? 0 : INCA.round, gate);
+        const t = displace(_l, _c, _o, INCA.round);
         pos.push(_o.x, _o.y, _o.z);
-        ao.push(joint ? 0.12 : 0.55 + 0.45 * Math.sqrt(t));
+        ao.push(0.6 + 0.4 * Math.sqrt(t)); // a little darker down in the groove
       }
     }
     for (let j = 0; j < n - 1; j++) {
@@ -248,7 +129,7 @@ export function incaGeometry([x, y, z], blocks = []) {
       }
     }
   };
-  FACES.forEach(([nn, uu, vv], f) => build[f] && grid(nn, uu, vv, build[f] === "joint"));
+  if (anyOpen) FACES.forEach(([nn, uu, vv]) => grid(nn, uu, vv));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("ao", new THREE.Float32BufferAttribute(ao, 1));
@@ -295,7 +176,7 @@ const NOISE_GLSL = /* glsl */ `
 
 export const incaUniforms = { uPecks: { value: INCA.pecks } };
 
-export const incaMaterial = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.88, metalness: 0, side: THREE.DoubleSide }); // joint faces are seen from both sides
+export const incaMaterial = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.88, metalness: 0, });
 incaMaterial.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, incaUniforms);
   shader.vertexShader = shader.vertexShader
