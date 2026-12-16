@@ -11,6 +11,7 @@ export const INCA = {
   round: 0.07, // radius of the rounded edges and corners (m)
   facets: 1.4, // chiselled planes (geometry)
   facetSize: 0.35, // their size (m)
+  edgeFade: 0.15, // the facets fade out over this band before each edge (m)
   pecks: 0.6, // hammer marks (shader)
   seed: 0,
   version: 0, // bumped when a setting changes: meshes rebuild
@@ -48,7 +49,9 @@ const facets = (wx, wy, wz, salt, a) => {
 };
 
 // The stone surface point for point l on the block's cube (centred at c):
-// pulled onto a rounded box (radius R), then moved by the facets. Returns
+// pulled onto a rounded box (radius R), then moved by the facets. The facets
+// fade out over INCA.edgeFade before the rounded edges, so every edge and
+// corner is the plain rounded box and neighbouring blocks meet cleanly. Returns
 // how far from a rounded edge it is (0 in the joint, 1 on the flat).
 const _q = [0, 0, 0];
 function displace(l, c, out, R) {
@@ -59,10 +62,13 @@ function displace(l, c, out, R) {
   const dx = l.x - _q[0], dy = l.y - _q[1], dz = l.z - _q[2];
   const d = Math.hypot(dx, dy, dz) || 1;
   const k = R > 0 ? R / d : 0;
+  // 1 on a face's flat middle, 0 from edgeFade before its rounded edge
+  const e0 = 0.5 - R - INCA.edgeFade, e1 = 0.5 - R;
+  const fade = (p, q) => 1 - smoothstep(e0, e1, Math.max(p, q));
   out.set(
-    _q[0] + dx * k + facets(wx, wy, wz, 1, ax) * smoothstep(0.5 - R, 0.5, ax),
-    _q[1] + dy * k + facets(wx, wy, wz, 2, ay) * smoothstep(0.5 - R, 0.5, ay),
-    _q[2] + dz * k + facets(wx, wy, wz, 3, az) * smoothstep(0.5 - R, 0.5, az)
+    _q[0] + dx * k + facets(wx, wy, wz, 1, ax) * smoothstep(0.5 - R, 0.5, ax) * fade(ay, az),
+    _q[1] + dy * k + facets(wx, wy, wz, 2, ay) * smoothstep(0.5 - R, 0.5, ay) * fade(ax, az),
+    _q[2] + dz * k + facets(wx, wy, wz, 3, az) * smoothstep(0.5 - R, 0.5, az) * fade(ax, ay)
   );
   const med = ax + ay + az - Math.max(ax, ay, az) - Math.min(ax, ay, az);
   return R > 0 ? Math.min(1, Math.max(0, (0.5 - med) / R)) : 1;
