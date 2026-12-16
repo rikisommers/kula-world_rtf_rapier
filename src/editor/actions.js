@@ -27,6 +27,8 @@ export const MATERIALS = {
   wood: ["n", "#9b6b3d"],
   random: ["r", "#b9b9c9"],
   warp: ["v", "#5b3fd1"],
+  "hieroglyphs bold": ["G", "#b8ab92"],
+  "hieroglyphs text": ["T", "#a39a88"],
   "spike strip": ["x", "#6b6f75"],
   "pit trap": ["p", "#7a8a4a"],
   "buried mine": ["b", "#c9a46a"],

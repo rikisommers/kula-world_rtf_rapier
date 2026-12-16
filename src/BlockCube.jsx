@@ -33,6 +33,10 @@ const FLOOR_MODELS = {
   r: "./block-random.glb",
   n: "./block-wood.glb",
   h: "./block-grass.glb", // long grass sits on the grass block (blades: LongGrass.jsx)
+  // Hieroglyph blocks (issue #40): plain cubes, a different carved relief photo on
+  // each face (design/textures/hieroglyphs). G = bold glyphs, T = small text.
+  G: "./block-hiero-bold.glb",
+  T: "./block-hiero-text.glb",
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
 
@@ -126,6 +130,8 @@ export default function BlockCube({
     r: useGLTF(FLOOR_MODELS.r),
     n: useGLTF(FLOOR_MODELS.n),
     h: useGLTF(FLOOR_MODELS.h),
+    G: useGLTF(FLOOR_MODELS.G),
+    T: useGLTF(FLOOR_MODELS.T),
   };
 
 
@@ -252,6 +258,8 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 't': // tarmac (worn road, tar-sealed cracks)
     case 'r': // random (glitch barcode)
     case 'n': // wood (engraved panel)
+    case 'G': // hieroglyphs, bold (any of the 24 turns, so every face shows up)
+    case 'T': // hieroglyphs, text
     case 'h': { // long grass (base block; blades are instanced in LongGrass.jsx)
       const h = blockHash(position);
       childElement = (
