@@ -3,7 +3,8 @@ import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import {  Suspense } from "react";
 import useGame from "./stores/useGame.jsx";
 import { LEVELS } from "./levels/index.js";
-import { themeOf } from "./levels/themes.js";
+import { THEMES, themeOf } from "./levels/themes.js";
+import Skybox from "./sky/Skybox.jsx";
 
 // import { fragmentShader } from "./shaders/fragmentShader";
 // import { vertexShader } from "./shaders/vertexShader";
@@ -44,7 +45,9 @@ const AddFog = () => {
 
 export default function Background() {
   const levelId = useGame((state) => state.levelId);
-  const sky = themeOf(LEVELS, levelId).sky; // the theme's sun and haze
+  // the theme's skybox (#46): SKIES is keyed by theme id ("test" otherwise)
+  const theme = themeOf(LEVELS, levelId);
+  const skyId = Object.keys(THEMES).find((k) => THEMES[k] === theme) ?? "test";
 
  
 
@@ -52,7 +55,7 @@ export default function Background() {
   return (
     <>
 
-          <Sky {...sky} />
+          <Skybox skyId={skyId} />
 
        
 {/* <TransparentEnvironment /> */}
