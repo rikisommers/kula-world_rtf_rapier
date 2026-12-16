@@ -83,7 +83,11 @@ const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 
-export default function LongGrass({ positions }) {
+// positions: the level's blocks (grass on the exposed faces of long-grass
+// ones). Or, for a special stage (#42): faces, a ready list of { x, y, z, n,
+// open, seed } in the stage's own grid, and bend(p, dir), which turns a point
+// and a direction in that grid into world space in place (the track curves).
+export default function LongGrass({ positions, faces: givenFaces, bend }) {
   // Level controls: size scales blade height and width, density the number of
   // blades per face (1 = the defaults above). Flowers keep their size.
   const { size, width, density } = useControls("long grass", {
@@ -139,6 +143,7 @@ export default function LongGrass({ positions }) {
 
   // Exposed faces of every long-grass block
   const faces = useMemo(() => {
+    if (givenFaces) return givenFaces;
     const occupied = new Set(positions.map(([x, y, z]) => `${x},${y},${z}`));
     const list = [];
     positions.forEach(([x, y, z, , material]) => {
@@ -149,7 +154,7 @@ export default function LongGrass({ positions }) {
       });
     });
     return list;
-  }, [positions]);
+  }, [positions, givenFaces]);
 
   const bladeCount = faces.length * bladesPerFace;
   const flowerCount = faces.length * FLOWERS_PER_FACE;
@@ -178,6 +183,7 @@ export default function LongGrass({ positions }) {
           _p.set(x, y, z).addScaledVector(n, 0.5).addScaledVector(a, u).addScaledVector(b, v);
           _dir.copy(n);
           if (roundEdges) _dir.addScaledVector(a, lean(u, openA, openNA)).addScaledVector(b, lean(v, openB, openNB)).normalize();
+          if (bend) bend(_p, _dir);
           _q.setFromUnitVectors(_up, _dir);
           _spin.setFromAxisAngle(_up, rand() * Math.PI * 2);
           const h = hMin + rand() * (hMax - hMin);
@@ -197,7 +203,7 @@ export default function LongGrass({ positions }) {
     // per-instance colours were added after the first compile
     materials.blade.needsUpdate = true;
     materials.flower.needsUpdate = true;
-  }, [faces, materials, bladesPerFace, size, width, bladeCount]);
+  }, [faces, bend, materials, bladesPerFace, size, width, bladeCount]);
 
   useFrame((_, delta) => {
     uniforms.uTime.value += delta * wind.speed; // scaled step: changing speed doesn't jump

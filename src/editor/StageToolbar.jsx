@@ -10,7 +10,7 @@ import useStage, { FEATURES, NEW_STAGES } from "./stageStore.js";
 import useEditor from "./editorStore.js";
 import { startFromLevel, newLevel } from "./actions.js";
 import { LEVELS } from "../levels/index.js";
-import { STAGE_DESIGNS, buildTrack, setEditedStage, stageToJSON, validStage } from "../special/tracks.js";
+import { STAGE_DESIGNS, SURFACES, RAMP_LEN, BANK_W, buildTrack, setEditedStage, stageToJSON, validStage } from "../special/tracks.js";
 import useGame from "../stores/useGame.jsx";
 
 const TOOLS = [
@@ -118,12 +118,18 @@ const Row = ({ label, children }) => (
 
 // The path as distances along the track: legs (scaled to the track's real
 // length) or terraces
-function pathSegments(design, track) {
-  if (design.kind === "downhill") return track.terraces.map((t) => [t.a, t.b]);
-  const chord = design.legs.map((l) => Math.hypot(design.legLength, l.drop ?? 0));
-  const total = chord.reduce((a, b) => a + b, 0) || 1;
-  let s = 0;
-  return chord.map((c) => [s, (s += (c / total) * track.length)]);
+const pathSegments = (design, track) => track.sections.map(([a, b]) => [a, b]);
+
+// A leg's or terrace's floor surface: a level block's look, or the default
+function SurfacePick({ list, i, value }) {
+  return (
+    <Row label="surface">
+      <select value={value ?? ""} onChange={(e) => useStage.getState().setField(list, i, "surface", e.target.value || undefined)}>
+        <option value="">{list === "legs" ? "chequer (default)" : "grass (default)"}</option>
+        {Object.entries(SURFACES).map(([k, v]) => <option key={k} value={k}>{v.label ?? k}</option>)}
+      </select>
+    </Row>
+  );
 }
 
 // ------------------------------------------------------------------ the strip
@@ -139,6 +145,7 @@ function Strip({ design, track }) {
   const st = useStage.getState;
   const tube = design.kind === "tube";
   const W = design.width ?? 9;
+  const walls = !tube && design.terraces.some((t) => t.walls);
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
@@ -149,7 +156,8 @@ function Strip({ design, track }) {
   // strip <-> track
   const top = BAND + (tube ? SCREW_BAND : 0) + 4;
   const laneH = size.h - top - 6;
-  const xMin = tube ? -180 : -W / 2 - 0.5, xMax = tube ? 180 : W / 2 + 0.5;
+  const side = W / 2 + (walls ? BANK_W : 0) + 0.5; // (banks show either side of the lane)
+  const xMin = tube ? -180 : -side, xMax = tube ? 180 : side;
   const toPx = (s, x) => [(s - scroll.s0) * scroll.ppm, top + ((x - xMin) / (xMax - xMin)) * laneH];
   const toTrack = (px, py) => [scroll.s0 + px / scroll.ppm, xMin + ((py - top) / laneH) * (xMax - xMin)];
   const segments = useMemo(() => pathSegments(design, track), [design, track]);
@@ -214,6 +222,24 @@ function Strip({ design, track }) {
       g.fillRect(x0, ya, x1 - x0, yb - ya);
       g.fillStyle = "#7d9a5a";
       g.fillRect(x0, toPx(0, 0)[1] - 0.5, x1 - x0, 1);
+      track.terraces.forEach((t) => {
+        const [xa] = toPx(t.a, 0), [xb] = toPx(t.b, 0);
+        // wall banks: stone either side
+        if (t.walls) {
+          g.fillStyle = "#8d826f";
+          g.fillRect(xa, toPx(0, -W / 2 - BANK_W)[1], xb - xa, toPx(0, -W / 2)[1] - toPx(0, -W / 2 - BANK_W)[1]);
+          g.fillRect(xa, toPx(0, W / 2)[1], xb - xa, toPx(0, W / 2 + BANK_W)[1] - toPx(0, W / 2)[1]);
+        }
+        // ramp: planks rising to the drop
+        if (t.ramp > 0) {
+          const [xr] = toPx(t.b - RAMP_LEN, 0);
+          const grad = g.createLinearGradient(xr, 0, xb, 0);
+          grad.addColorStop(0, "rgba(181,121,61,0.3)");
+          grad.addColorStop(1, "rgba(181,121,61,0.95)");
+          g.fillStyle = grad;
+          g.fillRect(xr, ya, xb - xr, yb - ya);
+        }
+      });
     }
     // metre ticks
     g.fillStyle = "rgba(255,255,255,0.35)";
@@ -233,7 +259,8 @@ function Strip({ design, track }) {
       g.fillRect(xa, 0, xb - xa - 1, BAND);
       g.fillStyle = "#e6f2f1";
       const row = tube ? design.legs[i] : design.terraces[i];
-      const label = tube ? `${round(row.turn ?? 0, 0)}° ↓${round(row.drop ?? 0, 1)}` : `${round(row.length, 0)}m ↓${round(row.drop, 1)}`;
+      const label = (tube ? `${round(row.turn ?? 0, 0)}° ↓${round(row.drop ?? 0, 1)}` : `${round(row.length, 0)}m ↓${round(row.drop, 1)}`) +
+        (row.ramp ? ` ⟋${round(row.ramp, 1)}` : "") + (row.walls ? " ⊔" : "") + (row.surface ? ` ${SURFACES[row.surface]?.label ?? row.surface}` : "");
       if (xb - xa > 46) g.fillText(label, xa + 4, 15);
       if (!tube && i < segments.length - 1) {
         g.fillStyle = "rgba(0,0,0,0.55)"; // the drop: a dark edge across the lane
@@ -460,6 +487,7 @@ function Inspector({ design, track }) {
         <div className="ed-sub">Leg {selected.i + 1} of {design.legs.length}</div>
         <Row label="turn"><Num value={row.turn ?? 0} unit="°" step={5} onChange={(v) => st().setField("legs", selected.i, "turn", v)} /></Row>
         <Row label="drop"><Num value={row.drop ?? 0} unit="m" step={0.5} onChange={(v) => st().setField("legs", selected.i, "drop", v)} /></Row>
+        <SurfacePick list="legs" i={selected.i} value={row.surface} />
         <div className="st-buttons">
           <button onClick={() => st().duplicate("legs", selected.i)}>Copy after</button>
           <button onClick={() => st().removeSelected()} disabled={design.legs.length < 2}>Delete</button>
@@ -472,6 +500,11 @@ function Inspector({ design, track }) {
         <div className="ed-sub">Terrace {selected.i + 1} of {design.terraces.length}</div>
         <Row label="length"><Num value={row.length} unit="m" step={1} min={4} onChange={(v) => v >= 4 && st().setField("terraces", selected.i, "length", v)} /></Row>
         <Row label="drop at end"><Num value={row.drop} unit="m" step={0.5} min={0} onChange={(v) => st().setField("terraces", selected.i, "drop", Math.max(0, v))} /></Row>
+        <Row label="ramp (0 = none)"><Num value={row.ramp ?? 0} unit="m" step={0.25} min={0} max={3} onChange={(v) => st().setField("terraces", selected.i, "ramp", v > 0 ? Math.min(3, v) : undefined)} /></Row>
+        <Row label="wall ride">
+          <input type="checkbox" checked={!!row.walls} onChange={(e) => st().setField("terraces", selected.i, "walls", e.target.checked || undefined)} />
+        </Row>
+        <SurfacePick list="terraces" i={selected.i} value={row.surface} />
         <div className="st-buttons">
           <button onClick={() => st().duplicate("terraces", selected.i)}>Copy after</button>
           <button onClick={() => st().removeSelected()} disabled={design.terraces.length < 2}>Delete</button>

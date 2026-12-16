@@ -3,13 +3,14 @@
 // arrows) steer, Space jumps. Collect coins, dodge spikes and boulders, and
 // don't fall out. At the end, or after a fall, the ball goes back to the gate.
 import * as THREE from "three";
-import { useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Sky, useGLTF } from "@react-three/drei";
 import { create } from "zustand";
 import useGame from "../stores/useGame.jsx";
-import { SPECIALS, newFrame } from "./tracks.js";
+import { SPECIALS, SURFACES, RAMP_LEN, BANK_W, newFrame } from "./tracks.js";
 import { BALL_MODELS } from "../Player.jsx";
+import LongGrass from "../LongGrass.jsx";
 
 const GRAVITY = 24;
 const JUMP_SPEED = 8.5; // about 1.5 m high
@@ -18,6 +19,7 @@ const COUNTDOWN = 1.2; // seconds before the ball sets off
 const OUTRO = 2.6; // seconds from the end (or a fall) back to the level
 const HIT_COINS = 5; // coins lost to a spike or boulder
 const INVULNERABLE = 1.4; // seconds after a hit
+const BANK_SLIDE = 8.5; // m/s a wall bank pulls you back down at its steepest
 
 // What the HUD shows (Interface.jsx: SpecialHud)
 export const useSpecialHud = create(() => ({ coins: 0, target: 0, progress: 0, speed: 0, message: "", hit: 0 }));
@@ -52,6 +54,146 @@ function quadBuilder() {
   };
 }
 
+// ------------------------------------------------------------------ blocks
+// A leg or terrace with a surface is floored with the level's own blocks
+// (#42): each cell of the floor gets a block, bent onto the track so blocks
+// follow the tube's curve and the terraces' tilt. A cell is
+// { surface, s, lat, len, w, seed, open }: its middle (s along the track, lat
+// sideways in metres), its size along and across, and which sides have no
+// block of the same surface (long grass leans over those edges).
+const hash = (a, b) => {
+  const h = Math.sin(a * 12.9898 + b * 78.233 + 4.1) * 43758.5453;
+  return h - Math.floor(h);
+};
+
+// Turns stage space (lat metres sideways, h metres above the floor, s along)
+// into the world: point() for positions, basis() for the frame there
+function bender(track) {
+  const f = newFrame(), out = { pos: new THREE.Vector3(), up: new THREE.Vector3(), fwd: new THREE.Vector3() };
+  const tube = track.kind === "tube", R = track.radius;
+  const put = (lat, y, s) => (tube ? track.place(s, lat / R, -0.5 + y, f, out) : track.place(s, lat, track.height(s, lat) + y - 0.5, f, out));
+  return {
+    point: (lat, h, s, target) => target.copy(put(lat, h, s).pos),
+    basis(lat, s, right, up, back) {
+      put(lat, 0, s);
+      up.copy(out.up);
+      back.copy(out.fwd).negate();
+      right.crossVectors(out.fwd, out.up).normalize();
+    },
+  };
+}
+
+// The 24 ways a cube can sit (6 faces up x 4 turns), as BlockCube.jsx turns them
+const ORIENTATIONS = (() => {
+  const list = [];
+  [[0, 0, 0], [Math.PI / 2, 0, 0], [-Math.PI / 2, 0, 0], [Math.PI, 0, 0], [0, 0, Math.PI / 2], [0, 0, -Math.PI / 2]].forEach((e) => {
+    const up = new THREE.Quaternion().setFromEuler(new THREE.Euler(...e));
+    for (let k = 0; k < 4; k++) list.push(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (k * Math.PI) / 2).multiply(up));
+  });
+  return list;
+})();
+const TINTS = [{ color: 1, emissive: 1 }, { color: 0.9, emissive: 0.8 }, { color: 1.07, emissive: 1.2 }];
+
+// One surface's blocks: a merged geometry per tint, built once
+function SurfaceBlocks({ track, surface, cells }) {
+  const { scene } = useGLTF(SURFACES[surface].model);
+  const built = useMemo(() => {
+    let mesh = null;
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => { if (!mesh && o.isMesh) mesh = o; });
+    const src = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    const P = src.attributes.position, N = src.attributes.normal, UV = src.attributes.uv;
+    const index = src.index ? Array.from(src.index.array) : Array.from({ length: P.count }, (_, i) => i);
+    const nv = P.count;
+    // the block's vertices and normals in each of the 24 orientations
+    const v = new THREE.Vector3();
+    const turned = ORIENTATIONS.map((q) => {
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3);
+      for (let i = 0; i < nv; i++) {
+        v.fromBufferAttribute(P, i).applyQuaternion(q).toArray(pos, i * 3);
+        v.fromBufferAttribute(N, i).applyQuaternion(q).toArray(nor, i * 3);
+      }
+      return { pos, nor };
+    });
+    const bend = bender(track);
+    const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), w = new THREE.Vector3();
+    const buckets = TINTS.map(() => ({ pos: [], nor: [], uv: [], idx: [], n: 0 }));
+    cells.forEach((c) => {
+      const b = buckets[Math.floor(hash(c.s, c.lat + 3) * TINTS.length)];
+      const { pos, nor } = turned[Math.floor(hash(c.lat, c.s) * 24)];
+      bend.basis(c.lat, c.s, right, up, back);
+      for (let i = 0; i < nv; i++) {
+        bend.point(c.lat + pos[i * 3] * c.w, pos[i * 3 + 1] - 0.5, c.s - pos[i * 3 + 2] * c.len, w);
+        b.pos.push(w.x, w.y, w.z);
+        w.set(0, 0, 0).addScaledVector(right, nor[i * 3]).addScaledVector(up, nor[i * 3 + 1]).addScaledVector(back, nor[i * 3 + 2]);
+        b.nor.push(w.x, w.y, w.z);
+        if (UV) b.uv.push(UV.getX(i), UV.getY(i));
+      }
+      index.forEach((k) => b.idx.push(b.n + k));
+      b.n += nv;
+    });
+    const base = [].concat(mesh.material)[0];
+    return buckets.filter((b) => b.n).map((b, k) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(b.nor, 3));
+      if (UV) g.setAttribute("uv", new THREE.Float32BufferAttribute(b.uv, 2));
+      g.setIndex(b.n > 65535 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+      g.computeBoundingSphere();
+      const m = base.clone();
+      m.color?.multiplyScalar(TINTS[k].color);
+      if (m.emissiveIntensity !== undefined) m.emissiveIntensity *= TINTS[k].emissive;
+      return { g, m };
+    });
+  }, [scene, track, cells]);
+  useEffect(() => () => built.forEach(({ g, m }) => { g.dispose(); m.dispose(); }), [built]);
+  return built.map(({ g, m }, k) => <mesh key={k} geometry={g} material={m} receiveShadow />);
+}
+
+// Long grass on top of the long-grass blocks, bent the same way
+function StageGrass({ track, cells }) {
+  const { faces, bend } = useMemo(() => {
+    const B = bender(track);
+    const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), d = new THREE.Vector3();
+    const n = new THREE.Vector3(0, 1, 0);
+    const sides = { r: new THREE.Vector3(1, 0, 0), l: new THREE.Vector3(-1, 0, 0), b: new THREE.Vector3(0, 0, 1), f: new THREE.Vector3(0, 0, -1) };
+    // grid space: x = lat, y = height (+0.5 = block middle), z = -s
+    const faces = cells.map((c, i) => ({
+      x: c.lat, y: -0.5, z: -c.s, n,
+      open: [n, ...c.open.map((k) => sides[k])],
+      seed: (Math.round(c.s * 7) * 92821) ^ (i * 7919),
+    }));
+    const bend = (p, dir) => {
+      const lat = p.x, h = p.y, s = -p.z;
+      B.basis(lat, s, right, up, back);
+      d.set(0, 0, 0).addScaledVector(right, dir.x).addScaledVector(up, dir.y).addScaledVector(back, dir.z);
+      B.point(lat, h, s, p);
+      dir.copy(d).normalize();
+    };
+    return { faces, bend };
+  }, [track, cells]);
+  return <LongGrass faces={faces} bend={bend} />;
+}
+
+// Which sides of each cell have no block of its surface next to it, for the
+// grass; cells sit on a grid of (row along, column across)
+function markOpen(cells, wrap) {
+  const key = (r, c) => `${r},${c}`;
+  const by = new Map(cells.map((c) => [key(c.row, c.col), c]));
+  const same = (c, r, k) => {
+    const o = by.get(key(r, wrap ? (k + wrap) % wrap : k));
+    return o && o.surface === c.surface;
+  };
+  cells.forEach((c) => {
+    c.open = [];
+    if (!same(c, c.row, c.col + 1)) c.open.push("r");
+    if (!same(c, c.row, c.col - 1)) c.open.push("l");
+    if (!same(c, c.row + 1, c.col)) c.open.push("f");
+    if (!same(c, c.row - 1, c.col)) c.open.push("b");
+  });
+  return cells;
+}
+
 export const at = (track, s, x, y) => {
   const out = { pos: new THREE.Vector3(), up: new THREE.Vector3(), fwd: new THREE.Vector3() };
   return track.place(s, x, y, newFrame(), out).pos.clone();
@@ -60,12 +202,35 @@ export const at = (track, s, x, y) => {
 // The tube: a chequered wall with holes cut out, a warning stripe round each
 // hole and a chequered finish band. The ball's centre is 0.5 in from the wall,
 // so the wall sits at y = -0.5.
-function tubeGeometry(track) {
+function tubeGeometry(track, cells) {
   const q = quadBuilder();
-  const AROUND = 48;
+  // blocks round the tube: about one a metre; two wall quads per block
+  const COLS = Math.max(8, Math.round(Math.PI * 2 * track.radius));
+  const AROUND = COLS * 2;
   const STEP = 1;
   const n = Math.floor(track.length / STEP);
   const { floorA, floorB } = track.look;
+  // which cells get a block: on a leg with a surface, clear of holes, their
+  // warning stripes and the finish
+  const plain = (i, j) => {
+    const s = (i + 0.5) * STEP, x = -Math.PI + ((j + 0.5) / AROUND) * Math.PI * 2;
+    if (track.floor(s, x) === -Infinity) return false;
+    if (s > track.length - 6 && s < track.length - 3) return false;
+    return ![[-1.2, 0], [1.2, 0], [0, -0.2], [0, 0.2]].some(([ds, dx]) => track.floor(s + ds, x + dx) === -Infinity);
+  };
+  const placed = new Set();
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    const surface = track.surfaceAt((i + 0.5) * STEP);
+    if (!surface) continue;
+    for (let c = 0; c < COLS; c++) {
+      if (!plain(i, c * 2) || !plain(i, c * 2 + 1)) continue;
+      placed.add(`${i},${c}`);
+      const ang = -Math.PI + ((c + 0.5) / COLS) * Math.PI * 2;
+      list.push({ surface, s: (i + 0.5) * STEP, lat: ang * track.radius, len: STEP, w: (Math.PI * 2 * track.radius) / COLS, row: i, col: c });
+    }
+  }
+  cells.push(...markOpen(list, COLS));
   const ring = (i) => Array.from({ length: AROUND + 1 }, (_, j) => at(track, i * STEP, -Math.PI + (j / AROUND) * Math.PI * 2, -0.5));
   let prev = ring(0);
   for (let i = 0; i < n; i++) {
@@ -77,6 +242,7 @@ function tubeGeometry(track) {
       const nearHole = [[-1.2, 0], [1.2, 0], [0, -0.2], [0, 0.2]].some(([ds, dx]) => track.floor(s + ds, x + dx) === -Infinity);
       const finish = s > track.length - 6 && s < track.length - 3;
       const check = (Math.floor(i / 2) + Math.floor(j / 2)) % 2;
+      if (placed.has(`${i},${Math.floor(j / 2)}`)) continue; // a block is here
       const color = finish ? (check ? "#1b1b1b" : "#ffffff") : nearHole ? (check ? "#ffd400" : "#262626") : check ? floorA : floorB;
       // seen from inside: wound so the faces point in at the axis
       q.quad(prev[j], prev[j + 1], next[j + 1], next[j], color);
@@ -88,45 +254,104 @@ function tubeGeometry(track) {
 
 // The terraced hillside: grass tops mown in stripes, dry-stone risers and
 // sides, crevasses cut through. Stones get a tone each, like a fitted wall.
-function hillGeometry(track) {
+// Ramps and wall banks are part of the ground's height (track.height), so
+// the tops follow them. A terrace with a surface is tiled in that block's look.
+// Ramps are placeholder planks with a hazard-striped lip.
+function hillGeometry(track, cells) {
   const q = quadBuilder();
   const W = track.width;
-  const LANES = 6;
+  const LANES = Math.max(2, Math.round(W)), LW = W / LANES, BANKS = 6; // lanes a block wide
+  const list = [];
   const P = (s, x, y) => at(track, s, x, y - 0.5);
+  const H = (s, x) => track.height(s, x);
   const stone = (a, b) => {
     const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
     const k = h - Math.floor(h);
     return new THREE.Color("#9a8c78").multiplyScalar(0.75 + k * 0.4).getHex();
   };
+  const plank = (s) => (Math.floor(s * 2) % 2 ? "#b5793d" : "#9c6430");
   track.terraces.forEach((t, ti) => {
     const last = ti === track.terraces.length - 1;
-    // top
-    for (let s = t.a; s < t.b; s += 1) {
-      const s1 = Math.min(t.b, s + 1);
+    const tex = t.surface;
+    const end = t.b - 1e-4; // (t.b itself is the next terrace)
+    const rampFrom = t.ramp > 0 ? t.b - RAMP_LEN : t.b;
+    // steps along the terrace: a block (1 m) each
+    const steps = [];
+    for (let s = t.a; s < rampFrom - 1e-6; s += 1) steps.push(s);
+    for (let s = rampFrom; s < t.b - 1e-6; s += 1) steps.push(s);
+    steps.push(t.b);
+    const yAt = (s, x) => H(Math.min(s, end), x);
+    // bank strip k on one side at s: x across it (the bank narrows where it tapers)
+    const bankX = (s, side, k) => side * (W / 2 + ((track.edgeOf(Math.min(s, end)) - W / 2) * k) / BANKS);
+
+    for (let n = 0; n < steps.length - 1; n++) {
+      const s = steps[n], s1 = steps[n + 1], mid = (s + s1) / 2;
+      // top
       for (let l = 0; l < LANES; l++) {
-        const x0 = -W / 2 + (l * W) / LANES, x1 = x0 + W / LANES;
-        const mid = (s + s1) / 2, xm = (x0 + x1) / 2;
+        const x0 = -W / 2 + l * LW, x1 = x0 + LW, xm = (x0 + x1) / 2;
         if (track.floor(mid, xm) === -Infinity) continue;
+        const corners = [P(s, x0, yAt(s, x0)), P(s, x1, yAt(s, x1)), P(s1, x1, yAt(s1, x1)), P(s1, x0, yAt(s1, x0))];
         const finish = mid > track.length - 6 && mid < track.length - 3;
+        const ramp = mid > rampFrom;
         // the last metre before a drop is a stone kerb, so the edge shows
-        const kerb = !last && mid > t.b - 1;
-        const color = finish ? ((Math.floor(s) + l) % 2 ? "#1b1b1b" : "#ffffff") : kerb ? stone(s + l, ti) : (l + Math.floor(s / 4)) % 2 ? "#79b347" : "#6aa33d";
-        q.quad(P(s, x0, track.surface(s)), P(s, x1, track.surface(s)), P(s1, x1, track.surface(s1 - 1e-4)), P(s1, x0, track.surface(s1 - 1e-4)), color);
+        const kerb = !last && !t.ramp && mid > t.b - 1;
+        // a block, if the whole cell is ground (not cut by a crevasse)
+        const solid = () => [[s + 0.05, x0 + 0.05], [s + 0.05, x1 - 0.05], [s1 - 0.05, x0 + 0.05], [s1 - 0.05, x1 - 0.05]].every(([a, b]) => track.floor(a, b) !== -Infinity);
+        if (!finish && !ramp && !kerb && tex && solid()) {
+          list.push({ surface: tex, s: mid, lat: xm, len: s1 - s, w: LW, row: Math.round(s * 4), col: l });
+          continue;
+        }
+        const lip = ramp && mid > t.b - 0.5;
+        const color = finish ? ((Math.floor(s) + l) % 2 ? "#1b1b1b" : "#ffffff")
+          : lip ? (l % 2 ? "#ffd400" : "#262626")
+          : ramp ? plank(s)
+          : kerb ? stone(s + l, ti)
+          : (l + Math.floor(s / 4)) % 2 ? "#79b347" : "#6aa33d";
+        q.quad(...corners, color);
       }
-      // sides: a stone wall down to well below the terrace
-      const y0 = track.surface(s), y1 = track.surface(s1 - 1e-4);
+      // ramp sides, down to the terrace
+      if (mid > rampFrom) {
+        [-W / 2, W / 2].forEach((x) => {
+          q.quad(P(s, x, yAt(s, x)), P(s1, x, yAt(s1, x)), P(s1, x, track.surface(Math.min(s1, end))), P(s, x, track.surface(s)), "#7a4f27");
+        });
+      }
+      // wall banks, curving up from each edge
+      if (t.walls) {
+        [-1, 1].forEach((side) => {
+          for (let k = 0; k < BANKS; k++) {
+            const xa0 = bankX(s, side, k), xa1 = bankX(s, side, k + 1), xb0 = bankX(s1, side, k), xb1 = bankX(s1, side, k + 1);
+            if (Math.abs(xa1 - xa0) < 1e-3 && Math.abs(xb1 - xb0) < 1e-3) continue;
+            if (track.floor(mid, (xa0 + xa1 + xb0 + xb1) / 4) === -Infinity) continue;
+            const c = [P(s, xa0, yAt(s, xa0)), P(s, xa1, yAt(s, xa1)), P(s1, xb1, yAt(s1, xb1)), P(s1, xb0, yAt(s1, xb0))];
+            q.quad(...c, stone(s + k * 0.37, side + 3));
+          }
+        });
+      }
+      // sides: a stone wall from the edge (or the bank's top) down well below
+      const xe0 = track.edgeOf(Math.min(s, end)), xe1 = track.edgeOf(Math.min(s1, end));
       for (let k = 0; k < 6; k++) {
         const d0 = k * 0.7, d1 = d0 + 0.7;
-        [-W / 2, W / 2].forEach((x, side) => {
-          const a = [P(s, x, y0 - d0), P(s1, x, y1 - d0), P(s1, x, y1 - d1), P(s, x, y0 - d1)];
-          if (side) q.quad(a[0], a[1], a[2], a[3], stone(s + k * 0.37, side));
+        [-1, 1].forEach((side) => {
+          const y0 = yAt(s, side * xe0), y1 = yAt(s1, side * xe1);
+          const a = [P(s, side * xe0, y0 - d0), P(s1, side * xe1, y1 - d0), P(s1, side * xe1, y1 - d1), P(s, side * xe0, y0 - d1)];
+          if (side > 0) q.quad(a[0], a[1], a[2], a[3], stone(s + k * 0.37, side));
           else q.quad(a[3], a[2], a[1], a[0], stone(s + k * 0.37, side));
         });
       }
     }
+    const base = (s) => track.surface(Math.min(s, end));
+    // the back of the banks where a walled terrace starts
+    if (t.walls) {
+      [-1, 1].forEach((side) => {
+        for (let k = 0; k < BANKS; k++) {
+          const xa = bankX(t.a, side, k), xb = bankX(t.a, side, k + 1);
+          q.quad(P(t.a, xa, yAt(t.a, xa)), P(t.a, xb, yAt(t.a, xb)), P(t.a, xb, base(t.a) - 0.7), P(t.a, xa, base(t.a) - 0.7), stone(k, side + 5));
+        }
+      });
+    }
     // riser: the drop at the terrace's end, laid in courses of stones
     if (!last) {
-      const yTop = track.surface(t.b - 1e-4);
+      const yTop = track.surface(end);
       const courses = Math.max(2, Math.round(t.drop / 0.55));
       for (let c = 0; c < courses; c++) {
         const ya = yTop - (c * t.drop) / courses, yb = yTop - ((c + 1) * t.drop) / courses;
@@ -136,8 +361,23 @@ function hillGeometry(track) {
           q.quad(P(t.b, xa, ya), P(t.b, xa, yb), P(t.b, xb, yb), P(t.b, xb, ya), stone(c * 3.1 + x, ti));
         }
       }
+      // the ramp's face over the drop
+      if (t.ramp > 0) q.quad(P(t.b, -W / 2, yTop + t.ramp), P(t.b, -W / 2, yTop), P(t.b, W / 2, yTop), P(t.b, W / 2, yTop + t.ramp), "#6b4421");
+      // the banks' ends, down to the terrace below (they've narrowed away if it has no walls)
+      if (t.walls && !t.taper) {
+        [-1, 1].forEach((side) => {
+          for (let k = 0; k < BANKS; k++) {
+            const xa = bankX(end, side, k), xb = bankX(end, side, k + 1);
+            q.quad(P(t.b, xa, yAt(end, xa)), P(t.b, xb, yAt(end, xb)), P(t.b, xb, yTop - t.drop), P(t.b, xa, yTop - t.drop), stone(k + 9, side));
+          }
+        });
+      }
     }
   });
+  // rows are a metre apart within a terrace: the row key is s * 4, so the
+  // next row is 4 on (the grass only cares whether a neighbour is there)
+  list.forEach((c) => (c.row = Math.round(c.row / 4)));
+  cells.push(...markOpen(list, 0));
   // crevasse walls: dark earth going down
   track.pits.forEach(([s0, s1, x0, x1]) => {
     const y = track.surface(s0), d = 3;
@@ -151,13 +391,29 @@ function hillGeometry(track) {
 }
 
 export function Track({ track }) {
-  const geometry = useMemo(() => (track.kind === "tube" ? tubeGeometry(track) : hillGeometry(track)), [track]);
+  const { geometry, surfaces } = useMemo(() => {
+    const cells = [];
+    const geometry = track.kind === "tube" ? tubeGeometry(track, cells) : hillGeometry(track, cells);
+    const surfaces = {};
+    cells.forEach((c) => (surfaces[c.surface] ??= []).push(c));
+    return { geometry, surfaces: Object.entries(surfaces) };
+  }, [track]);
   const material = useMemo(
     () => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, flatShading: track.kind !== "tube" }),
     [track]
   );
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
-  return <mesh geometry={geometry} material={material} receiveShadow />;
+  return (
+    <>
+      <mesh geometry={geometry} material={material} receiveShadow />
+      {surfaces.map(([surface, cells]) => (
+        <Suspense key={surface} fallback={null}>
+          <SurfaceBlocks track={track} surface={surface} cells={cells} />
+          {SURFACES[surface].grass && <StageGrass track={track} cells={cells} />}
+        </Suspense>
+      ))}
+    </>
+  );
 }
 
 // Distant hills round the downhill run, so it isn't floating in the sky
@@ -364,9 +620,16 @@ export default function SpecialStage({ id }) {
     const moving = S.phase === "run" || (S.phase === "done" && S.cleared !== null);
     if (moving) {
       // sideways: ease toward the steer speed
-      const want = S.phase === "run" ? steer * track.steer : 0;
+      let want = S.phase === "run" ? steer * track.steer : 0;
+      // on a wall bank: steer into it to ride up, let go to slide back down
+      if (track.bank && S.grounded) want -= track.bank(S.s, S.x) * BANK_SLIDE;
       S.vx += (want - S.vx) * (1 - Math.exp(-12 * dt));
       S.x += (S.vx / track.latScale) * dt;
+      // walls on a terrace: no going over the side
+      if (track.walled?.(S.s)) {
+        const e = track.edgeOf(S.s) - 0.35;
+        if (Math.abs(S.x) > e) { S.x = Math.sign(S.x) * e; S.vx = 0; }
+      }
       // forward: downhill speeds you up, a little drag, never stops
       track.frame(S.s, tmp.f);
       const slope = track.kind === "tube" ? -tmp.f.t.y : track.tilt;
@@ -380,13 +643,15 @@ export default function SpecialStage({ id }) {
     const g = track.floor(S.s, S.x);
     if (S.grounded) {
       if (g !== -Infinity && g >= S.y - 0.25) {
+        // carry the ground's rise as vertical speed: off a ramp's lip you fly
+        S.vy = THREE.MathUtils.clamp((g - S.y) / dt, -20, 20);
         S.y = g;
         S.lastGround = g;
       } else S.grounded = false; // rolled off an edge or into a hole
     }
     // jump (buffered a moment, so an early press still counts)
     if (S.grounded && S.phase === "run" && S.t - S.jumpAt < JUMP_BUFFER) {
-      S.vy = JUMP_SPEED;
+      S.vy = JUMP_SPEED + Math.max(0, S.vy); // jumping off a ramp goes higher
       S.grounded = false;
       S.jumpAt = -1;
     }
