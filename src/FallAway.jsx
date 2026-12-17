@@ -13,9 +13,10 @@ import { useControls } from "leva";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
 
-// The sand block cut into eight flush chunks (fall_chunk_0..7, each pivoting on its
-// own centre) under fall_away: build_game() in
-// design/blender/kula_fallaway.py, from kula_assets.blend
+// The sand block cut into flush chunks, each pivoting on its own centre, in
+// three sizes: fall_away_<n> > fall_<n>_chunk_<i>, n = 2, 3 or 4 pieces per
+// side (8, 27, 64 chunks). build_game() in design/blender/kula_fallaway.py,
+// from kula_assets.blend.
 // Until it goes it is the plain sand block (block-sand.glb, unturned, so its
 // texture lines up with the chunks'), swapped for the chunks as it drops.
 const URL = "./block-fallaway.glb";
@@ -28,6 +29,7 @@ export const FALL = {
   delay: 0.8, // seconds from the first touch until it drops
   shake: 0.02, // how far it rattles just before it goes (m)
   reach: 0.45, // the ball's centre this close to the face's centre counts as a touch
+  pieces: 3, // chunks per side when it breaks: 2 (big), 3, 4 (small)
 };
 
 export function FallAwayControls() {
@@ -35,6 +37,7 @@ export function FallAwayControls() {
     delay: { value: FALL.delay, min: 0.1, max: 3, step: 0.05, label: "delay (s)" },
     shake: { value: FALL.shake, min: 0, max: 0.2, step: 0.01, label: "shake" },
     reach: { value: FALL.reach, min: 0.2, max: 0.7, step: 0.01, label: "touch reach" },
+    pieces: { value: FALL.pieces, options: { "big (8)": 2, "medium (27)": 3, "small (64)": 4 }, label: "chunk size" },
   });
   Object.assign(FALL, v);
   return null;
@@ -71,18 +74,20 @@ export default function FallAway({ position }) {
   }, [sand]);
   const body = useRef();
   const scene = useThree((s) => s.scene);
-  const { look, chunks } = useMemo(() => {
-    const c = gltf.scene.getObjectByName("fall_away").clone(true);
-    c.position.set(0, 0, 0);
-    c.visible = false; // only its chunks' places are used, to drop them from
-    const chunks = [];
-    c.traverse((n) => {
-      if (!n.isMesh) return;
-      n.castShadow = n.receiveShadow = true;
-      n.userData.rest = n.position.clone();
-      chunks.push(n);
-    });
-    return { look: c, chunks };
+  // every chunk size, hidden: only their places are used, to drop them from
+  const look = useMemo(() => {
+    const g = new THREE.Group();
+    g.visible = false;
+    for (const n of [2, 3, 4]) {
+      const c = gltf.scene.getObjectByName(`fall_away_${n}`).clone(true);
+      c.position.set(0, 0, 0);
+      c.name = `pieces_${n}`;
+      c.traverse((m) => {
+        if (m.isMesh) m.castShadow = m.receiveShadow = true;
+      });
+      g.add(c);
+    }
+    return g;
   }, [gltf]);
   const touchedAt = useRef(0);
   const lastGrit = useRef(0);
@@ -151,7 +156,9 @@ export default function FallAway({ position }) {
     const centre = new THREE.Vector3(...position);
     const down = up.current.clone().negate();
     look.updateWorldMatrix(true, true);
-    chunks.forEach((src, i) => {
+    const chunks = [];
+    look.getObjectByName(`pieces_${FALL.pieces}`).traverse((m) => m.isMesh && chunks.push(m));
+    chunks.forEach((src) => {
       const m = src.clone();
       src.getWorldPosition(m.position);
       src.getWorldQuaternion(m.quaternion);

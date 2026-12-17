@@ -140,65 +140,88 @@ build()
 
 
 # ---------------------------------------------------------------------------
-# Game version (PR #50 feedback): no cracks, the sand block's own surface.
-# Cut the baked sand block (EXP_block-sand: its UVs and GLB_block-sand
-# material) along the same planes into flush chunks, so it looks exactly like
-# a sand block until it comes apart. The new inside faces get the sand top's
-# texture. Exports public/block-fallaway.glb: fall_away > fall_chunk_<n>.
-def build_game(public):
-    src = bpy.data.objects["EXP_block-sand"]
+# Game version: chunks cut from the sand block, so the block looks exactly
+# like one until it comes apart (build_game, below).
+def cut_planes(n, seed):
+    """n pieces per axis: n-1 uneven cut planes on each axis, a little tilted"""
+    rnd = random.Random(seed)
+    out = []
+    for ax in range(3):
+        planes = []
+        for k in range(1, n):
+            co = [0.0, 0.0, 0.0]
+            co[ax] = -0.5 + k / n + rnd.uniform(-0.25, 0.25) / n
+            nrm = [rnd.uniform(-0.18, 0.18) for _ in range(3)]
+            nrm[ax] = 1.0
+            planes.append((tuple(co), tuple(nrm)))
+        out.append(planes)
+    return out
+
+
+def chunk_set(src, root, n, ex):
+    """Cut the sand block into n x n x n chunks parented to root"""
     uv_top = (0.351, 0.649, 0.527, 0.973)  # the top face's region of the sand atlas
-    ex = bpy.data.collections["Export"]
-    for o in list(ex.objects):
-        if o.name.startswith("fall_chunk_") or o.name == "fall_away":
-            bpy.data.objects.remove(o, do_unlink=True)
-    root = bpy.data.objects.new("fall_away", None); ex.objects.link(root)
+    cuts = cut_planes(n, SEED + n)
     parts = []
-    # smaller pieces: two uneven cuts per axis, up to 27 chunks
-    cuts = [
-        [((-0.17, 0, 0), (1.0, 0.15, 0.1)), ((0.16, 0, 0), (1.0, -0.12, 0.18))],
-        [((0, -0.15, 0), (0.12, 1.0, -0.15)), ((0, 0.18, 0), (-0.18, 1.0, 0.1))],
-        [((0, 0, -0.16), (0.1, -0.1, 1.0)), ((0, 0, 0.17), (-0.12, 0.14, 1.0))],
-    ]
-    for i in range(27):
-        cell = (i % 3, (i // 3) % 3, i // 9)
-        keep = []  # (plane, side): keep the part on the side of each plane
+    for i in range(n ** 3):
+        cell = (i % n, (i // n) % n, i // (n * n))
+        keep = []  # (plane, side): keep the part on that side of each plane
         for ax in range(3):
-            lo, hi = cuts[ax]
-            if cell[ax] == 0: keep.append((lo, -1))
-            elif cell[ax] == 1: keep += [(lo, 1), (hi, -1)]
-            else: keep.append((hi, 1))
+            planes = cuts[ax]
+            if cell[ax] > 0: keep.append((planes[cell[ax] - 1], 1))
+            if cell[ax] < n - 1: keep.append((planes[cell[ax]], -1))
         bm = bmesh.new(); bm.from_mesh(src.data)
         uv = bm.loops.layers.uv.active
-        for (p, n), s in keep:
+        for (p, nrm), s in keep:
             geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
             # clear_outer drops the side the normal points to: point it away from the kept side
-            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=Vector(n).normalized() * -s, clear_outer=True)
+            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=Vector(nrm).normalized() * -s, clear_outer=True)
             edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
             if edges:
                 for f in bmesh.ops.contextual_create(bm, geom=edges)["faces"]:
-                    f.material_index = 0
-                    nrm = f.normal
-                    ax = max(range(3), key=lambda k: abs(nrm[k]))
+                    ax = max(range(3), key=lambda k: abs(f.normal[k]))
                     a, b = [k for k in range(3) if k != ax]
                     for l in f.loops:
-                        u = (l.vert.co[a] + 0.5); v = (l.vert.co[b] + 0.5)
+                        u, v = l.vert.co[a] + 0.5, l.vert.co[b] + 0.5
                         l[uv].uv = (uv_top[0] + u * (uv_top[1] - uv_top[0]), uv_top[2] + v * (uv_top[3] - uv_top[2]))
         if len(bm.verts) < 4:
             bm.free(); continue
         c = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
         for v in bm.verts: v.co -= c
-        me = bpy.data.meshes.new(f"fall_chunk_{i}"); bm.to_mesh(me); bm.free()
+        name = f"fall_{n}_chunk_{i}"
+        me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
         me.materials.append(src.data.materials[0])
-        o = bpy.data.objects.new(f"fall_chunk_{i}", me); ex.objects.link(o)
+        o = bpy.data.objects.new(name, me); ex.objects.link(o)
         o.location = c; o.parent = root
         parts.append(o)
+    return parts
+
+
+# Game version (PR #50): the sand block (EXP_block-sand: its UVs and
+# GLB_block-sand material) cut into flush chunks, in three sizes. Exports
+# public/block-fallaway.glb: fall_away_<n> > fall_<n>_chunk_<i>, n = 2, 3, 4
+# pieces per axis (8, 27, 64 chunks). The cut faces get the sand top's texture.
+SIZES = (2, 3, 4)
+
+
+def build_game(public):
+    src = bpy.data.objects["EXP_block-sand"]
+    ex = bpy.data.collections["Export"]
+    for o in [o for o in bpy.data.objects if o.name.startswith("fall_")]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for m in [m for m in bpy.data.meshes if m.name.startswith("fall_") and m.users == 0]:
+        bpy.data.meshes.remove(m)
+    roots, parts = [], []
+    for n in SIZES:
+        root = bpy.data.objects.new(f"fall_away_{n}", None); ex.objects.link(root)
+        roots.append(root)
+        parts += chunk_set(src, root, n, ex)
     vl = bpy.context.view_layer
     prev = ex.hide_viewport; ex.hide_viewport = False
     lc = vl.layer_collection.children.get("Export"); prev_ex = lc.exclude; lc.exclude = False
     for o in vl.objects: o.select_set(False)
-    root.select_set(True); vl.objects.active = root
-    for o in parts: o.select_set(True)
+    for o in roots + parts: o.select_set(True)
+    vl.objects.active = roots[0]
     bpy.ops.export_scene.gltf(filepath=public + "block-fallaway.glb", export_format="GLB", use_selection=True, use_active_scene=True,
         export_image_format="JPEG", export_jpeg_quality=82, export_cameras=False, export_lights=False, export_apply=True)
     ex.hide_viewport = prev; lc.exclude = prev_ex
