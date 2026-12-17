@@ -42,9 +42,30 @@ const traps = level({
 const BAKED = Object.fromEntries(BAKED_LEVELS.map((l) => [l.id, { name: l.name, theme: THEMES[l.theme], blocks: l.blocks, difficulty: l.difficulty }]));
 const ramp = Object.keys(BAKED).sort((a, b) => BAKED[a].difficulty.score - BAKED[b].difficulty.score);
 
+// Fall away (issue #49): runs of blocks that drop out a moment after the ball
+// touches them. A straight run, a zigzag of corners (each turn costs time),
+// then a run round the outside of a cube - over its edge, down its side and
+// along underneath - to a solid ledge, and the end.
+const fallAway = level({
+  blocks: [
+    box([-1, 1], [-1, -1], [1, -1], "t"), // start
+    path([[0, -1, -2], [0, -1, -6]], "z"), // straight run
+    box([-1, 1], [-1, -1], [-7, -8], "t"), // rest
+    path([[0, -1, -9], [0, -1, -10], [2, -1, -10], [2, -1, -12], [-1, -1, -12], [-1, -1, -14], [0, -1, -14]], "z"), // zigzag
+    box([-1, 1], [-1, -1], [-15, -16], "t"), // rest
+    path([[0, -1, -17], [0, -1, -19]], "z"), // round the cube: along the top,
+    path([[0, -2, -19], [0, -3, -19]], "z"), // down its far side,
+    path([[0, -4, -19], [0, -4, -16]], "z"), // and back along underneath
+    box([-1, 1], [-4, -4], [-15, -13], "t"), // the ledge underneath
+  ],
+  coins: [[0, -1, -4], [2, -1, -11], [0, -1, -18], [0, -4, -17]],
+  end: [0, -4, -13],
+});
+
 export const LEVELS = {
   ...Object.fromEntries(ramp.map((id) => [id, BAKED[id]])),
   // a test level for the traps, outside the run
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps, difficulty: measureLevel(traps) },
+  fallAway: { name: "Test: Fall away", theme: THEMES.sand, blocks: fallAway, difficulty: measureLevel(fallAway) },
 };
 export const RAMP = ramp;

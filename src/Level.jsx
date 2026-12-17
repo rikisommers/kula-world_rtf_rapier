@@ -4,6 +4,7 @@ import Block from "./Block";
 import Player from "./Player";
 import { DropControls } from "./SupplyDrop.jsx";
 import { HealthControls } from "./Ration.jsx";
+import { FallAwayControls } from "./FallAway.jsx";
 import LongGrass from "./LongGrass.jsx";
 import useGame from "./stores/useGame.jsx";
 import { Physics } from "@react-three/rapier";
@@ -406,6 +407,7 @@ const levelPositions = useMemo(
       <SceneInspector levelRef={level} />
       <DropControls />
       <HealthControls />
+      <FallAwayControls />
 
       <Player
         objects={meshObjectsRef.current}

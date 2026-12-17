@@ -1353,6 +1353,14 @@ export default function Player({ positions }) {
     if (!g) return;
     const dt = Math.min(delta, 1 / 30);
 
+    // The block under a resting ball went (a fall-away block #49, or one shot
+    // out #29): drop onto whatever is below, or out of the level
+    if (!busy.current && !dying.current && blocks.current.size && useGame.getState().phase === "playing") {
+      const { up } = axesOf(g.quaternion);
+      const at = g.position.clone().round();
+      if (!hasBlock(at.clone().sub(up))) landOrFall(begin(), at, up);
+    }
+
     // Holding forward keeps rolling tile after tile
     // (not while a jump is waiting to see if forward is part of it)
     if (getKeys().forward && !busy.current && !pendingJump.current) stepForward();
@@ -1364,6 +1372,8 @@ export default function Player({ positions }) {
     _camUp.set(0, 0, -1).applyQuaternion(_worldQuat);
     playerTracker.x = _worldPos.x; playerTracker.y = _worldPos.y; playerTracker.z = _worldPos.z;
     playerTracker.fx = _camUp.x; playerTracker.fz = _camUp.z;
+    _camUp.set(0, 1, 0).applyQuaternion(_worldQuat); // the way the ball stands (FallAway.jsx)
+    playerTracker.ux = _camUp.x; playerTracker.uy = _camUp.y; playerTracker.uz = _camUp.z;
 
     // Spin the ball by the distance travelled (skip teleports such as respawn)
     const moved = _worldPos.distanceTo(lastPosition.current);
