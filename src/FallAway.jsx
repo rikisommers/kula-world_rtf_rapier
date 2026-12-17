@@ -13,16 +13,16 @@ import { useControls } from "leva";
 import { gsap } from "gsap";
 import useGame, { playerTracker } from "./stores/useGame.jsx";
 
-// Split sandstone: eight loose chunks (fall_chunk_0..7, each pivoting on its
-// own centre) under fall_away, baked from Block_FallAway in
-// design/blender/kula_assets.blend (design/blender/kula_fallaway.py)
+// The sand block cut into eight flush chunks (fall_chunk_0..7, each pivoting on its
+// own centre) under fall_away: build_game() in
+// design/blender/kula_fallaway.py, from kula_assets.blend
 const URL = "./block-fallaway.glb";
 useGLTF.preload(URL);
 
 // Tuning (Leva "fall away")
 export const FALL = {
   delay: 0.8, // seconds from the first touch until it drops
-  shake: 0.06, // how far it rattles just before it goes (m)
+  shake: 0.02, // how far it rattles just before it goes (m)
   reach: 0.45, // the ball's centre this close to the face's centre counts as a touch
 };
 

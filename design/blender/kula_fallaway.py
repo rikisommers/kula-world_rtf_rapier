@@ -137,3 +137,56 @@ def build():
 
 
 build()
+
+
+# ---------------------------------------------------------------------------
+# Game version (PR #50 feedback): no cracks, the sand block's own surface.
+# Cut the baked sand block (EXP_block-sand: its UVs and GLB_block-sand
+# material) along the same planes into flush chunks, so it looks exactly like
+# a sand block until it comes apart. The new inside faces get the sand top's
+# texture. Exports public/block-fallaway.glb: fall_away > fall_chunk_0..7.
+def build_game(public):
+    src = bpy.data.objects["EXP_block-sand"]
+    uv_top = (0.351, 0.649, 0.527, 0.973)  # the top face's region of the sand atlas
+    ex = bpy.data.collections["Export"]
+    for o in list(ex.objects):
+        if o.name.startswith("fall_chunk_") or o.name == "fall_away":
+            bpy.data.objects.remove(o, do_unlink=True)
+    root = bpy.data.objects.new("fall_away", None); ex.objects.link(root)
+    parts = []
+    for i in range(8):
+        signs = [1 if i & (1 << k) else -1 for k in range(3)]
+        bm = bmesh.new(); bm.from_mesh(src.data)
+        uv = bm.loops.layers.uv.active
+        for (p, n), s in zip(CUTS, signs):
+            geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=Vector(n).normalized() * s, clear_outer=True)
+            edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+            if edges:
+                for f in bmesh.ops.contextual_create(bm, geom=edges)["faces"]:
+                    f.material_index = 0
+                    nrm = f.normal
+                    ax = max(range(3), key=lambda k: abs(nrm[k]))
+                    a, b = [k for k in range(3) if k != ax]
+                    for l in f.loops:
+                        u = (l.vert.co[a] + 0.5); v = (l.vert.co[b] + 0.5)
+                        l[uv].uv = (uv_top[0] + u * (uv_top[1] - uv_top[0]), uv_top[2] + v * (uv_top[3] - uv_top[2]))
+        if len(bm.verts) < 4:
+            bm.free(); continue
+        c = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
+        for v in bm.verts: v.co -= c
+        me = bpy.data.meshes.new(f"fall_chunk_{i}"); bm.to_mesh(me); bm.free()
+        me.materials.append(src.data.materials[0])
+        o = bpy.data.objects.new(f"fall_chunk_{i}", me); ex.objects.link(o)
+        o.location = c; o.parent = root
+        parts.append(o)
+    vl = bpy.context.view_layer
+    prev = ex.hide_viewport; ex.hide_viewport = False
+    lc = vl.layer_collection.children.get("Export"); prev_ex = lc.exclude; lc.exclude = False
+    for o in vl.objects: o.select_set(False)
+    root.select_set(True); vl.objects.active = root
+    for o in parts: o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=public + "block-fallaway.glb", export_format="GLB", use_selection=True, use_active_scene=True,
+        export_image_format="JPEG", export_jpeg_quality=82, export_cameras=False, export_lights=False, export_apply=True)
+    ex.hide_viewport = prev; lc.exclude = prev_ex
+    return parts
