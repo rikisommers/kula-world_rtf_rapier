@@ -24,12 +24,12 @@
 // the selected block, Esc clears the selection.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { useThree } from "@react-three/fiber";
+import { useThree, useFrame } from "@react-three/fiber";
 import { OrbitControls, Line, Html } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
 import Block from "../Block.jsx";
 import useGame, { playerTracker } from "../stores/useGame.jsx";
-import useEditor, { cellKey, START } from "./editorStore.js";
+import useEditor, { cellKey, START, sliceOf } from "./editorStore.js";
 import { aspectById } from "./aspects.js";
 import { startFromLevel, playTest } from "./actions.js";
 
@@ -122,8 +122,14 @@ export default function LevelEditor() {
         s.redo();
       } else if (mod) return;
       else if (TOOL_KEYS[e.code]) s.setTool(TOOL_KEYS[e.code]);
-      else if (e.code === "BracketLeft") s.setLayer(s.layer - 1);
-      else if (e.code === "BracketRight") s.setLayer(s.layer + 1);
+      else if (e.code === "BracketLeft") s.nudge(-1);
+      else if (e.code === "BracketRight") s.nudge(1);
+      else if (e.code === "KeyL") {
+        // cycle the lock: off, y, x, z; a new lock starts at the cell under the cursor
+        const next = { null: "y", y: "x", x: "z", z: null }[s.lock];
+        const h = hoverRef.current;
+        s.setLock(next, h ? (s.tool === "draw" ? h.target : h.cell ?? h.target) : null);
+      }
       else if ((e.code === "Delete" || e.code === "Backspace") && s.selected) s.remove(s.selected);
       else if (e.code === "KeyT" && hoverRef.current?.cell) playTest(hoverRef.current.cell);
       else if (e.code === "Escape") useEditor.setState({ linking: null, selected: null });
@@ -149,6 +155,23 @@ export default function LevelEditor() {
   // front of that face) or, in open space, a cell of the build grid
   const hitAt = (clientX, clientY) => {
     aim(clientX, clientY);
+    // Locked (#52): the cursor is on the slice's centre plane, and only on
+    // its cells: a block there, or an empty cell to draw in
+    const sl = sliceOf(ed());
+    if (sl) {
+      const n = [0, 0, 0];
+      n[sl.axis] = 1;
+      const at = [0, 0, 0];
+      at[sl.axis] = sl.value;
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...n), new THREE.Vector3(...at));
+      const p = ray.ray.intersectPlane(plane, new THREE.Vector3());
+      if (!p || p.distanceTo(camera.position) > 200) return null;
+      const c = [p.x, p.y, p.z].map((v, i) => (i === sl.axis ? sl.value : Math.round(v)));
+      const there = ed().blocks.some((b) => cellKey(b) === c.join(","));
+      const toward = camera.position.getComponent(sl.axis) >= sl.value ? 1 : -1;
+      const normal = n.map((v) => v * toward);
+      return { cell: there ? c : null, target: c, onGrid: true, slice: plane, normal };
+    }
     let h = ray.intersectObject(pick.current)[0];
     // Looking down with the grid raised above the blocks (#52): the grid is
     // nearer, so it takes the cursor and blocks go in at the grid's height,
@@ -189,6 +212,7 @@ export default function LevelEditor() {
         if (i !== st.axis && i !== st.line) c[i] = st.start[i];
       });
     } else st.line = undefined;
+    if (st.locked) return { cell: c, target: c, normal: st.normal }; // a slice: every tool works on its cells
     return st.tool === "draw" ? { cell: null, target: c, normal: st.normal } : { cell: c, target: c, normal: st.normal };
   };
 
@@ -230,22 +254,23 @@ export default function LevelEditor() {
         } else s.select(h.cell);
         return;
       }
-      if (s.tool !== "draw" && !h.cell) return;
+      if (s.tool !== "draw" && !h.cell && !h.slice) return; // locked: a stroke may start in an empty cell
       const axis = h.normal.findIndex((v) => v !== 0);
       const st = {
         tool: s.tool,
         // draw: the face pointed at (or the grid); others: the face of the first block
-        plane: h.onGrid ? facePlane([0, s.layer, 0], [0, -1, 0]) : facePlane(h.cell, h.normal),
+        plane: h.slice ?? (h.onGrid ? facePlane([0, s.layer, 0], [0, -1, 0]) : facePlane(h.cell, h.normal)),
         axis,
-        value: s.tool === "draw" ? h.target[axis] : h.cell[axis],
+        value: h.slice ? h.target[axis] : s.tool === "draw" ? h.target[axis] : h.cell[axis],
         normal: h.normal,
-        start: s.tool === "draw" ? h.target : h.cell,
+        start: s.tool === "draw" || h.slice ? h.target : h.cell,
+        locked: !!h.slice,
         done: new Set(),
       };
       // drawing on top of a block: the build grid moves up to that height
       if (s.tool === "draw" && !h.onGrid && h.normal[1] === 1 && s.layer !== h.target[1]) s.setLayer(h.target[1]);
       s.beginStroke();
-      st.done.add((s.tool === "draw" ? h.target : h.cell).join(","));
+      st.done.add((s.tool === "draw" || h.slice ? h.target : h.cell).join(","));
       apply(h, st);
       if (s.tool === "aspect" && aspectById(s.aspect)?.single) {
         s.endStroke(); // start / warp link: one click, no stroke
@@ -259,7 +284,7 @@ export default function LevelEditor() {
       if (st) {
         const h = strokeHit(e.clientX, e.clientY, st, e.shiftKey);
         if (!h) return;
-        const k = (st.tool === "draw" ? h.target : h.cell).join(",");
+        const k = (st.tool === "draw" || st.locked ? h.target : h.cell).join(",");
         setHover(h);
         if (st.done.has(k)) return;
         st.done.add(k);
@@ -302,17 +327,29 @@ export default function LevelEditor() {
     : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
   const color = TOOL_COLOR[tool];
+  // Locked (#52): blocks between the camera and the slice are cut away
+  const lockAxis = useEditor((s) => sliceOf(s)?.axis ?? -1);
+  const lockAt = useEditor((s) => sliceOf(s)?.value ?? 0);
+  const slice = useMemo(() => (lockAxis < 0 ? null : { axis: lockAxis, value: lockAt }), [lockAxis, lockAt]);
+  const [side, setSide] = useState(1);
+  useFrame(() => {
+    if (!slice) return;
+    const s = camera.position.getComponent(slice.axis) >= slice.value ? 1 : -1;
+    if (s !== side) setSide(s);
+  });
+  const shown = useMemo(() => (slice ? blocks.filter((b) => (b[slice.axis] - slice.value) * side <= 0) : blocks), [blocks, slice, side]);
   // the ground for the height guide: the lowest block, or the grid if lower
   const ground = useMemo(() => Math.min(layer, ...blocks.map((b) => b[1])), [blocks, layer]);
-  const showAt = hover && (tool === "draw" ? hover.target : hover.cell);
+  const showAt = hover && (tool === "draw" || hover.slice ? hover.target : hover.cell);
 
   return (
     <>
       <OrbitControls makeDefault target={centre} mouseButtons={mouseButtons} />
       {/* build grid: lines on cell edges, under the layer new blocks go in open space */}
-      <gridHelper args={[60, 60, "#7c8794", "#c3cad1"]} position={[0.5, layer - 0.5, 0.5]} />
+      {!slice && <gridHelper args={[60, 60, "#7c8794", "#c3cad1"]} position={[0.5, layer - 0.5, 0.5]} />}
+      {slice && <SliceView slice={slice} side={side} />}
       <Physics paused>
-        {blocks.map((b) => (
+        {shown.map((b) => (
           <Block
             key={`${cellKey(b)}:${b[3]}:${b[4]}:${b[5] ? 1 : 0}`}
             position={b.slice(0, 3)}
@@ -390,6 +427,27 @@ function HeightGuide({ at, ground, color }) {
       <Html position={[at[0] + 0.6, at[1] + 0.6, at[2]]} style={{ pointerEvents: "none" }}>
         <div style={{ background: color, color: "#111", font: "600 11px system-ui", padding: "1px 5px", borderRadius: 4, whiteSpace: "nowrap" }}>y {at[1]}</div>
       </Html>
+    </>
+  );
+}
+
+// The locked slice (#52): a grid on its far face, its outline, and a veil
+// just beyond it that fades the blocks behind
+const ROT = [[0, 0, Math.PI / 2], [0, 0, 0], [Math.PI / 2, 0, 0]]; // gridHelper (XZ) into the slice's plane
+const VEIL = [[0, Math.PI / 2, 0], [-Math.PI / 2, 0, 0], [0, 0, 0]]; // planeGeometry (XY) likewise
+function SliceView({ slice, side }) {
+  const at = (d) => {
+    const p = [0.5, 0.5, 0.5];
+    p[slice.axis] = slice.value + d;
+    return p;
+  };
+  return (
+    <>
+      <gridHelper args={[60, 60, "#7c8794", "#aeb7c0"]} position={at(-0.5 * side)} rotation={ROT[slice.axis]} />
+      <mesh position={at(-0.55 * side)} rotation={VEIL[slice.axis]} renderOrder={10}>
+        <planeGeometry args={[400, 400]} />
+        <meshBasicMaterial color="#f6f4e8" transparent opacity={0.6} depthWrite={false} side={THREE.DoubleSide} />
+      </mesh>
     </>
   );
 }

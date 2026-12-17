@@ -33,6 +33,8 @@ export default function EditorToolbar() {
   const material = useEditor((s) => s.material);
   const aspect = useEditor((s) => s.aspect);
   const layer = useEditor((s) => s.layer);
+  const lock = useEditor((s) => s.lock);
+  const sliceAt = useEditor((s) => (s.lock && s.lock !== "y" ? s.slice[s.lock] : s.layer));
   const themeId = useEditor((s) => s.themeId);
   const blocks = useEditor((s) => s.blocks);
   const selected = useEditor((s) => s.selected);
@@ -62,10 +64,16 @@ export default function EditorToolbar() {
         <button disabled={!canUndo} onClick={() => ed().undo()} title="Undo (⌘Z)">↶ Undo</button>
         <button disabled={!canRedo} onClick={() => ed().redo()} title="Redo (⇧⌘Z)">↷ Redo</button>
         <span className="ed-sep" />
-        <span className="ed-label">Grid</span>
-        <button onClick={() => ed().setLayer(layer - 1)} title="Grid down ([)">▼</button>
-        <span className="ed-num">{layer}</span>
-        <button onClick={() => ed().setLayer(layer + 1)} title="Grid up (])">▲</button>
+        <span className="ed-label">{lock && lock !== "y" ? `Slice ${lock}` : "Grid"}</span>
+        <button onClick={() => ed().nudge(-1)} title="Down / back ([)">▼</button>
+        <span className="ed-num">{sliceAt}</span>
+        <button onClick={() => ed().nudge(1)} title="Up / forward (])">▲</button>
+        <span className="ed-label">Lock</span>
+        {[null, "x", "y", "z"].map((a) => (
+          <button key={a ?? "off"} className={lock === a ? "on" : ""} onClick={() => ed().setLock(a, ed().selected)} title={a ? `Edit only the ${a} = n slice (L cycles)` : "Edit anywhere"}>
+            {a ? a.toUpperCase() : "Off"}
+          </button>
+        ))}
         <span className="ed-sep" />
         <span className="ed-label">Theme</span>
         <select value={themeId} onChange={(e) => ed().setTheme(e.target.value)}>
@@ -153,7 +161,7 @@ export default function EditorToolbar() {
       {/* ------------------------------------------------ status */}
       <div className="ed-status">
         <span className="ed-tool-name">{TOOLS.find((t) => t.id === tool)?.label}</span>
-        <span>{linking ? "Linking: click the partner warp block" : HINT[tool]}</span>
+        <span>{linking ? "Linking: click the partner warp block" : lock ? `Locked to ${lock} = ${sliceAt} · [ ] move the slice · L next lock` : HINT[tool]}</span>
         <span className="ed-grow" />
         <span>{selText}</span>
         <span className="ed-sep" />
