@@ -54,6 +54,7 @@ export const startFrom = (blocks, cell) => {
     const moved = [b[0] + d[0], b[1] + d[1], b[2] + d[2], ...b.slice(3, 6)];
     if (b[6]?.warpTo) moved[6] = { ...b[6], warpTo: b[6].warpTo.map((v, i) => v + d[i]) };
     else if (b[6]) moved[6] = b[6];
+    if (moved[6]?.turn) moved[6] = { ...moved[6], turn: { ...moved[6].turn, pivot: moved[6].turn.pivot.map((v, i) => v + d[i]) } }; // #48
     return moved;
   });
 };

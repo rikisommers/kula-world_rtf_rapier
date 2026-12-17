@@ -7,6 +7,7 @@ import Pickup from "./Pickup.jsx";
 import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
+import ButtonPad from "./ButtonPad.jsx";
 import SupplyDrop from "./SupplyDrop.jsx";
 import Ration from "./Ration.jsx";
 import SpecialGate from "./special/SpecialGate.jsx";
@@ -306,6 +307,8 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
       console.warn(`Invalid material type: ${material}`);
       break;
   }
+  // a button block (issue #48): the button pad is the whole block
+  if (options?.button) childElement = <ButtonPad position={position} name={options.button} sets={options.sets ?? true} />;
 
 
   return (

@@ -37,6 +37,8 @@ export default function EditorToolbar() {
   const blocks = useEditor((s) => s.blocks);
   const selected = useEditor((s) => s.selected);
   const linking = useEditor((s) => s.linking);
+  const sw = useEditor((s) => s.sw);
+  const notice = useEditor((s) => s.notice);
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const levelId = useGame((s) => s.levelId);
@@ -146,6 +148,8 @@ export default function EditorToolbar() {
                 </button>
               ))}
             </div>
+            {/* the Switch panel sits under the Switches brushes while one is in use (#48) */}
+            {g === "Switches" && tool === "aspect" && ASPECTS.find((x) => x.id === aspect)?.group === "Switches" && <SwitchPanel sw={sw} />}
           </div>
         ))}
       </div>
@@ -153,7 +157,7 @@ export default function EditorToolbar() {
       {/* ------------------------------------------------ status */}
       <div className="ed-status">
         <span className="ed-tool-name">{TOOLS.find((t) => t.id === tool)?.label}</span>
-        <span>{linking ? "Linking: click the partner warp block" : HINT[tool]}</span>
+        <span>{notice ?? (linking ? "Linking: click the partner warp block" : HINT[tool])}</span>
         <span className="ed-grow" />
         <span>{selText}</span>
         <span className="ed-sep" />
@@ -163,6 +167,53 @@ export default function EditorToolbar() {
         <span className="ed-sep" />
         <span>{blocks.length} blocks · from {ed().source ?? levelId}</span>
       </div>
+    </div>
+  );
+}
+
+// Switches (#48): which switch the brush uses, and how slides and turns move
+// their blocks. Buttons come in pairs: put a "Button on" and a "Button off"
+// on the same switch.
+export const SWITCH_NAMES = ["A", "B", "C", "D", "E", "F"];
+export const SWITCH_COLOURS = { A: "#ff4a2e", B: "#2ea8ff", C: "#3ccf6e", D: "#c45cff", E: "#ff8a1e", F: "#ff5cc8" };
+
+function SwitchPanel({ sw }) {
+  const set = useEditor.getState().setSw;
+  const num = (i) => (
+    <input
+      type="number"
+      step={1}
+      value={sw.move[i]}
+      style={{ width: 42 }}
+      onChange={(e) => set({ move: sw.move.map((v, k) => (k === i ? Math.round(+e.target.value || 0) : v)) })}
+    />
+  );
+  return (
+    <div className="ed-group">
+      <div className="ed-head">Switch</div>
+      <div className="ed-aspects">
+        {SWITCH_NAMES.map((n) => (
+          <button key={n} className={sw.name === n ? "on" : ""} onClick={() => set({ name: n })} style={{ borderLeft: `4px solid ${SWITCH_COLOURS[n]}` }}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="ed-sub">Slides by (x y z)</div>
+      <div style={{ display: "flex", gap: 4 }}>{num(0)}{num(1)}{num(2)}</div>
+      <div className="ed-sub">Turns</div>
+      <div className="ed-aspects">
+        <select value={sw.axis} onChange={(e) => set({ axis: e.target.value })} title="axis">
+          <option value="y">about y (flat)</option>
+          <option value="x">about x</option>
+          <option value="z">about z</option>
+        </select>
+        <select value={sw.quarters} onChange={(e) => set({ quarters: +e.target.value })} title="how far">
+          <option value={1}>¼ turn</option>
+          <option value={-1}>¼ turn back</option>
+          <option value={2}>½ turn</option>
+        </select>
+      </div>
+      <div className="ed-sub">Pivot: {sw.pivot ? sw.pivot.join(", ") : "none (Switches › Pivot, then click a block)"}</div>
     </div>
   );
 }

@@ -13,6 +13,8 @@ import { Environment } from '@react-three/drei'
 import { Cloud, OrbitControls, Sky , StatsGl } from "@react-three/drei";
 import { useControls } from "leva";
 import { LEVELS } from "./levels/index.js";
+import SwitchSegment, { SegmentBlock } from "./SwitchSegment.jsx";
+import { switchedCell, segmentKey } from "./switches.js";
 
 
 // The ball starts on the block at (0, -1, 0): a plain block there shows as
@@ -397,6 +399,41 @@ const levelPositions = useMemo(
     return keys;
   }, [levelPositions]);
 
+  // Button pairs (issue #48): switched blocks take their switched places in
+  // the ball's grid; they're drawn at their own places in an animated segment
+  const switches = useGame((state) => state.switches);
+  const gridPositions = useMemo(
+    () =>
+      livePositions.flatMap((p) => {
+        if (!p[6]?.switch) return [p];
+        const c = switchedCell(p, p[6], switches);
+        return c ? [[...c, ...p.slice(3)]] : [];
+      }),
+    [livePositions, switches]
+  );
+  const { fixed, segments } = useMemo(() => {
+    const fixed = [];
+    const segments = new Map();
+    livePositions.forEach((p) => {
+      if (!p[6]?.switch) return fixed.push(p);
+      const k = segmentKey(p[6]);
+      if (!segments.has(k)) segments.set(k, { options: p[6], blocks: [] });
+      segments.get(k).blocks.push(p);
+    });
+    return { fixed, segments: [...segments.entries()] };
+  }, [livePositions]);
+  const drawBlock = (position, index) => (
+    <Block
+      key={blockKeys.get(position) ?? index}
+      position={position.slice(0, 3)}
+      blockType={asStart(position)}
+      material={position[4]}
+      hasCoin={position[5]}
+      hasKey={position[6]}
+      options={position[6]}
+    />
+  );
+
   const setLevelBlocks = useGame((state) => state.setLevelBlocks);
   useEffect(() => setLevelBlocks(levelPositions), [levelPositions]);
 
@@ -410,7 +447,7 @@ const levelPositions = useMemo(
       <Player
         objects={meshObjectsRef.current}
         blocks={blocks}
-        positions={livePositions}
+        positions={gridPositions}
       />
       <LongGrass positions={levelPositions} />
       <StatsGl />
@@ -424,16 +461,15 @@ const levelPositions = useMemo(
 
       <Background />
       <group ref={level}>
-        {livePositions.map((position, index) => (
-            <Block
-              key={blockKeys.get(position) ?? index}
-              position={position.slice(0, 3)}
-              blockType={asStart(position)}
-              material={position[4]}
-              hasCoin={position[5]}
-              hasKey={position[6]}
-              options={position[6]}
-            />
+        {fixed.map(drawBlock)}
+        {segments.map(([k, seg]) => (
+          <SwitchSegment key={k} options={seg.options}>
+            {seg.blocks.map((p, i) => (
+              <SegmentBlock key={blockKeys.get(p) ?? i} position={p.slice(0, 3)}>
+                {drawBlock(p, i)}
+              </SegmentBlock>
+            ))}
+          </SwitchSegment>
         ))}
       </group>
       </Physics>
