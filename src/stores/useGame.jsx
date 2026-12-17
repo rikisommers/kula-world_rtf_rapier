@@ -15,7 +15,7 @@ export const movementStateDict = {
 
 // Player position for the HUD map, written every frame by Player.
 // Kept outside zustand so it never triggers React re-renders.
-export const playerTracker = { x: 0, y: 0, z: 0, fx: 0, fz: -1 };
+export const playerTracker = { x: 0, y: 0, z: 0, fx: 0, fz: -1, ux: 0, uy: 1, uz: 0 };
 
 export const BALLS = ["basketball", "tennis", "sky", "flower"];
 

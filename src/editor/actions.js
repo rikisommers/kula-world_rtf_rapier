@@ -30,6 +30,7 @@ export const MATERIALS = {
   "spike strip": ["x", "#6b6f75"],
   "pit trap": ["p", "#7a8a4a"],
   "buried mine": ["b", "#c9a46a"],
+  "fall away": ["z", "#b8986a"], // drops out after the ball touches it (#49)
   // breakable: the rifle (#29) shoots them out
   "clay brick": ["y", "#b5653a"],
   "red brick": ["j", "#9c2f25"],

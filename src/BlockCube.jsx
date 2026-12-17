@@ -7,6 +7,7 @@ import Pickup from "./Pickup.jsx";
 import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
+import FallAway from "./FallAway.jsx";
 import SupplyDrop from "./SupplyDrop.jsx";
 import Ration from "./Ration.jsx";
 import { BreakableBlock } from "./Weapon.jsx";
@@ -296,6 +297,9 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'j': // red brick wall   }
     case 'a': // thin ice         }
       childElement = <BreakableBlock material={material} />;
+      break;
+    case 'z': // fall-away block: drops out a moment after the ball touches it (FallAway.jsx, #49)
+      childElement = <FallAway position={position} />;
       break;
     case 'p': // tilting-floor pit trap; the block itself has the pit cut (HazardPit.jsx)
       childElement = <HazardPit position={position} />;
