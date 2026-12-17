@@ -11,6 +11,9 @@ const HISTORY = 200;
 const key = (x, y, z) => `${x},${y},${z}`;
 export const cellKey = (b) => key(b[0], b[1], b[2]);
 export const START = [0, -1, 0]; // the ball starts on top of this block
+// The locked slice (#52): { axis: 0 | 1 | 2, value } or null
+export const AXIS = { x: 0, y: 1, z: 2 };
+export const sliceOf = (s) => (s.lock ? { axis: AXIS[s.lock], value: s.lock === "y" ? s.layer : s.slice[s.lock] } : null);
 
 // A fresh level: a 3x3 pad round the start
 export const blankLevel = () => {
@@ -48,6 +51,11 @@ const useEditor = create((set, get) => ({
   material: saved?.material ?? "s",
   aspect: "coin",
   layer: -1, // y of the build grid's cells
+  // Lock (#52): edit one slice of the level only. null, or the axis ("x",
+  // "y", "z") the slice is across; its place along that axis is layer for y
+  // and slice.x / slice.z for the others
+  lock: null,
+  slice: { x: 0, z: 0 },
   stroke: false, // inside a drag stroke: edits merge into one undo step
 
   setEditing: (editing) => set({ editing, linking: null }),
@@ -67,6 +75,18 @@ const useEditor = create((set, get) => ({
   },
   setAspect: (aspect) => set({ aspect, tool: "aspect" }),
   setLayer: (layer) => set({ layer: Math.max(-30, Math.min(30, layer)) }),
+  setLock: (lock, at) =>
+    set((s) => ({
+      lock,
+      ...(lock === "y" && at ? { layer: at[1] } : {}),
+      ...(lock && lock !== "y" && at ? { slice: { ...s.slice, [lock]: at[lock === "x" ? 0 : 2] } } : {}),
+    })),
+  // [ ] and the toolbar's arrows: move the locked slice, or the grid
+  nudge: (d) => {
+    const { lock, slice, layer } = get();
+    if (lock && lock !== "y") set({ slice: { ...slice, [lock]: Math.max(-60, Math.min(60, slice[lock] + d)) } });
+    else get().setLayer(layer + d);
+  },
   // A drag stroke: the first change pushes one undo step, the rest join it
   beginStroke: () => set({ stroke: "new" }),
   endStroke: () => set({ stroke: false }),
