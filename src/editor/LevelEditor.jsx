@@ -15,7 +15,9 @@
 // and undoes as one step. Hold Shift to keep a stroke to a straight line
 // along the first direction it moves (#52). Drawing on a block's top moves
 // the build grid up to that height, so the next blocks in open space go in
-// there too; a guide line from the cursor to the ground shows the height. With a brush tool, right-drag orbits, middle-drag pans, the
+// there too; a guide line from the cursor to the ground shows the height.
+// Raise the grid above the level ([ ]) to draw on it from above: while the
+// grid is nearer than the blocks under the cursor, the cursor stays on it. With a brush tool, right-drag orbits, middle-drag pans, the
 // wheel zooms, and holding Space lets the left button orbit. [ and ] move
 // the build grid down / up a level. T play-tests from the block under the
 // cursor, cmd/ctrl-Z undo, shift-cmd/ctrl-Z (or ctrl-Y) redo, Delete removes
@@ -147,7 +149,13 @@ export default function LevelEditor() {
   // front of that face) or, in open space, a cell of the build grid
   const hitAt = (clientX, clientY) => {
     aim(clientX, clientY);
-    const h = ray.intersectObject(pick.current)[0];
+    let h = ray.intersectObject(pick.current)[0];
+    // Looking down with the grid raised above the blocks (#52): the grid is
+    // nearer, so it takes the cursor and blocks go in at the grid's height,
+    // over whatever is below. A block on or above the grid still wins.
+    const lay0 = ed().layer;
+    const gridHit = ray.ray.direction.y < 0 && ray.ray.intersectPlane(facePlane([0, lay0, 0], [0, -1, 0]), new THREE.Vector3());
+    if (h && gridHit && gridHit.distanceTo(ray.ray.origin) < h.distance - 0.01) h = null;
     if (h?.face) {
       const b = ed().blocks[h.instanceId];
       if (b) {
