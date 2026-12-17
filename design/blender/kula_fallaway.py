@@ -144,7 +144,7 @@ build()
 # Cut the baked sand block (EXP_block-sand: its UVs and GLB_block-sand
 # material) along the same planes into flush chunks, so it looks exactly like
 # a sand block until it comes apart. The new inside faces get the sand top's
-# texture. Exports public/block-fallaway.glb: fall_away > fall_chunk_0..7.
+# texture. Exports public/block-fallaway.glb: fall_away > fall_chunk_<n>.
 def build_game(public):
     src = bpy.data.objects["EXP_block-sand"]
     uv_top = (0.351, 0.649, 0.527, 0.973)  # the top face's region of the sand atlas
@@ -154,13 +154,26 @@ def build_game(public):
             bpy.data.objects.remove(o, do_unlink=True)
     root = bpy.data.objects.new("fall_away", None); ex.objects.link(root)
     parts = []
-    for i in range(8):
-        signs = [1 if i & (1 << k) else -1 for k in range(3)]
+    # smaller pieces: two uneven cuts per axis, up to 27 chunks
+    cuts = [
+        [((-0.17, 0, 0), (1.0, 0.15, 0.1)), ((0.16, 0, 0), (1.0, -0.12, 0.18))],
+        [((0, -0.15, 0), (0.12, 1.0, -0.15)), ((0, 0.18, 0), (-0.18, 1.0, 0.1))],
+        [((0, 0, -0.16), (0.1, -0.1, 1.0)), ((0, 0, 0.17), (-0.12, 0.14, 1.0))],
+    ]
+    for i in range(27):
+        cell = (i % 3, (i // 3) % 3, i // 9)
+        keep = []  # (plane, side): keep the part on the side of each plane
+        for ax in range(3):
+            lo, hi = cuts[ax]
+            if cell[ax] == 0: keep.append((lo, -1))
+            elif cell[ax] == 1: keep += [(lo, 1), (hi, -1)]
+            else: keep.append((hi, 1))
         bm = bmesh.new(); bm.from_mesh(src.data)
         uv = bm.loops.layers.uv.active
-        for (p, n), s in zip(CUTS, signs):
+        for (p, n), s in keep:
             geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
-            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=Vector(n).normalized() * s, clear_outer=True)
+            # clear_outer drops the side the normal points to: point it away from the kept side
+            res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=Vector(n).normalized() * -s, clear_outer=True)
             edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
             if edges:
                 for f in bmesh.ops.contextual_create(bm, geom=edges)["faces"]:

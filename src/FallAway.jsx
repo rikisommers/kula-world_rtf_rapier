@@ -16,8 +16,12 @@ import useGame, { playerTracker } from "./stores/useGame.jsx";
 // The sand block cut into eight flush chunks (fall_chunk_0..7, each pivoting on its
 // own centre) under fall_away: build_game() in
 // design/blender/kula_fallaway.py, from kula_assets.blend
+// Until it goes it is the plain sand block (block-sand.glb, unturned, so its
+// texture lines up with the chunks'), swapped for the chunks as it drops.
 const URL = "./block-fallaway.glb";
+const SAND = "./block-sand.glb";
 useGLTF.preload(URL);
+useGLTF.preload(SAND);
 
 // Tuning (Leva "fall away")
 export const FALL = {
@@ -51,16 +55,26 @@ const touching = ([x, y, z]) => {
   return up;
 };
 
-// Grit that trickles out of the cracks while it shakes
+// Grit that trickles out from under it while it shakes
 const gritGeometry = new THREE.BoxGeometry(0.035, 0.035, 0.035);
 const gritMaterial = new THREE.MeshStandardMaterial({ color: "#c9a27a", roughness: 1 });
 
 export default function FallAway({ position }) {
   const gltf = useGLTF(URL);
+  const sand = useGLTF(SAND);
+  const intact = useMemo(() => {
+    const c = sand.scene.clone(true);
+    c.traverse((n) => {
+      if (n.isMesh) n.castShadow = n.receiveShadow = true;
+    });
+    return c;
+  }, [sand]);
+  const body = useRef();
   const scene = useThree((s) => s.scene);
   const { look, chunks } = useMemo(() => {
     const c = gltf.scene.getObjectByName("fall_away").clone(true);
     c.position.set(0, 0, 0);
+    c.visible = false; // only its chunks' places are used, to drop them from
     const chunks = [];
     c.traverse((n) => {
       if (!n.isMesh) return;
@@ -75,7 +89,10 @@ export default function FallAway({ position }) {
   const up = useRef(new THREE.Vector3(0, 1, 0));
   const gone = useRef(false);
 
-  const settle = () => chunks.forEach((m) => m.position.copy(m.userData.rest));
+  const settle = () => {
+    body.current?.position.set(0, 0, 0);
+    intact.visible = true;
+  };
 
   // re-arm on a restart (the block remounts when it was broken; this covers
   // one that was touched and the level restarted before it dropped)
@@ -97,9 +114,9 @@ export default function FallAway({ position }) {
     }
     const t = (now - touchedAt.current) / FALL.delay;
     if (t < 1) {
-      // each chunk rattles on its own, harder as it gets closer to going
+      // a rattle, harder as it gets closer to going
       const a = FALL.shake * t * t;
-      chunks.forEach((m) => m.position.copy(m.userData.rest).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(a)));
+      body.current.position.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a);
       if (now - lastGrit.current > 0.07 - 0.04 * t) {
         lastGrit.current = now;
         grit();
@@ -159,10 +176,15 @@ export default function FallAway({ position }) {
       });
       gsap.to(m.scale, { x: 0, y: 0, z: 0, duration: 0.4, delay: 1.2 + late });
     });
-    look.visible = false;
+    intact.visible = false;
     const [x, y, z] = position;
     useGame.getState().breakBlock({ x, y, z });
   };
 
-  return <primitive object={look} />;
+  return (
+    <group ref={body}>
+      <primitive object={intact} />
+      <primitive object={look} />
+    </group>
+  );
 }
