@@ -321,6 +321,15 @@ export default function Player({ positions }) {
     fov: { value: 75, min: 25, max: 110, step: 1 },
   });
 
+  // Ball size (Leva "player"): the ball and its gear scale about the point
+  // where it touches the floor, so it still sits on the block. Movement, the
+  // grid and the physics collider keep the full-size ball.
+  const { size: ballSize } = useControls("player", {
+    size: { value: 1, min: 0.3, max: 1.6, step: 0.05, label: "ball size" },
+  });
+  const sizeRef = useRef(1);
+  sizeRef.current = ballSize;
+
   // Tune the hazard death effects (read by Explosion.jsx / DeathFX.jsx when they fire)
   const E = fxSettings.explosion, B = fxSettings.blood, X = fxSettings.shatter;
   Object.assign(E, useControls("explosion", {
@@ -1378,7 +1387,7 @@ export default function Player({ positions }) {
     // Spin the ball by the distance travelled (skip teleports such as respawn)
     const moved = _worldPos.distanceTo(lastPosition.current);
     lastPosition.current.copy(_worldPos);
-    if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / BALL_RADIUS;
+    if (moved < 1 && !sliding.current) ball.current.rotation.x -= moved / (BALL_RADIUS * sizeRef.current);
 
     // Dust: rolling on dusty ground puffs every 1/frequency tiles (not while
     // sliding, or in the air: landings puff from the jump code)
@@ -1492,7 +1501,7 @@ export default function Player({ positions }) {
         const height = Math.max(0, _worldPos.clone().sub(surface).dot(up) - BALL_RADIUS);
         sh.position.copy(_worldPos).addScaledVector(up, -(height + BALL_RADIUS - 0.01));
         sh.quaternion.copy(_worldQuat);
-        const size = 1.15 + height * 0.25;
+        const size = (1.15 + height * 0.25) * sizeRef.current;
         sh.scale.set(size, size, size);
         shadowMaterial.uniforms.uOpacity.value = Math.max(0.35, 1 - height * 0.2);
       }
@@ -1505,6 +1514,7 @@ export default function Player({ positions }) {
     <>
       <group ref={group}>
         <group ref={squash}>
+          <group scale={ballSize} position-y={(ballSize - 1) * BALL_RADIUS}>
           <group ref={ball} rotation={[0, 0, Math.PI / 2]}>
             {ballSkin ? (
               <primitive object={ballSkin} />
@@ -1518,6 +1528,7 @@ export default function Player({ positions }) {
               don't roll with it (issue #29) */}
           <group ref={gear}>
             <WeaponGear fx={weaponFx} hasBlock={hasBlock} materialAt={materialAt} />
+          </group>
           </group>
         </group>
         <Transporter ref={transporter} />
