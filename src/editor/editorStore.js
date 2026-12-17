@@ -32,6 +32,9 @@ const saved = load();
 
 const useEditor = create((set, get) => ({
   editing: false,
+  // what's being built (#42): a level, or a special stage (stageStore.js)
+  mode: saved?.mode === "stage" ? "stage" : "level",
+  stageTest: false, // playing the stage from the builder: come back after
   blocks: saved?.blocks ?? blankLevel(),
   themeId: saved?.themeId ?? "sand",
   source: saved?.source ?? null, // level id the work started from
@@ -48,6 +51,10 @@ const useEditor = create((set, get) => ({
   stroke: false, // inside a drag stroke: edits merge into one undo step
 
   setEditing: (editing) => set({ editing, linking: null }),
+  setMode: (mode) => {
+    set({ mode, selected: null, linking: null });
+    get().save();
+  },
   setTheme: (themeId) => {
     set({ themeId });
     get().save();
@@ -90,9 +97,9 @@ const useEditor = create((set, get) => ({
     get().save();
   },
   save: () => {
-    const { blocks, themeId, source, material } = get();
+    const { blocks, themeId, source, material, mode } = get();
     try {
-      localStorage.setItem(STORAGE, JSON.stringify({ blocks, themeId, source, material }));
+      localStorage.setItem(STORAGE, JSON.stringify({ blocks, themeId, source, material, mode }));
     } catch {
       /* storage full or off: the editor still works */
     }

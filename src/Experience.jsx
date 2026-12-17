@@ -9,7 +9,10 @@ import { THEMES } from "./levels/themes.js";
 import { difficultyLabel, MAX_TIER } from "./levels/difficulty.js";
 import { generateLevel } from "./levels/generate.js";
 import LevelEditor from "./editor/LevelEditor.jsx";
+import StageEditor from "./editor/StageEditor.jsx";
 import useEditor from "./editor/editorStore.js";
+import SpecialStage from "./special/SpecialStage.jsx";
+import { SPECIAL_LABELS } from "./special/tracks.js";
 
 // Difficulty of each level (issue #21, measured in levels/index.js), shown in
 // the picker: "Sand: Dune Steps · difficulty 2 (3.4)"
@@ -31,6 +34,16 @@ const LEVEL_OPTIONS = {
   "Test level": "test",
   ...Object.fromEntries(Object.entries(LEVELS).filter(([id]) => id !== "generated").map(([id, l]) => [rated(l), id])),
   "Generated (see generate level)": "generated",
+  // Bonus stages (#42): played from wherever the ball is, then back to it
+  ...Object.fromEntries(Object.entries(SPECIAL_LABELS).map(([id, label]) => [`Bonus: ${label}`, `special:${id}`])),
+};
+const pickLevel = (id) => {
+  const g = useGame.getState();
+  if (id.startsWith("special:")) {
+    if (g.phase === "ready") g.start();
+    return g.enterSpecial(id.slice(8));
+  }
+  if (id !== g.levelId) g.setLevelId(id); // (also skips the picker being set back after a bonus stage)
 };
 
 const toggleEditor = () => {
@@ -44,12 +57,22 @@ export default function Experience() {
   const blocksCount = useGame((state) => state.blocksCount);
   const blocksSeed = useGame((state) => state.blocksSeed);
   const levelId = useGame((state) => state.levelId);
-  const setLevelId = useGame((state) => state.setLevelId);
   const levelVersion = useGame((state) => state.levelVersion);
   const editing = useEditor((s) => s.editing);
+  const editMode = useEditor((s) => s.mode);
   const loadLevel = useGame((state) => state.loadLevel);
+  const special = useGame((state) => state.special);
+  // Special stages (#42): normally reached through a gate block; these
+  // buttons go straight in (and come back to where the ball is)
+  useControls("special stages", () => Object.fromEntries(
+    Object.entries(SPECIAL_LABELS).map(([id, label]) => [`play ${label}`, button(() => {
+      const g = useGame.getState();
+      if (g.phase === "ready") g.start();
+      g.enterSpecial(id);
+    })])
+  ), { collapsed: true });
   const [, setLevelControls] = useControls("level", () => ({
-    level: { value: levelId, options: LEVEL_OPTIONS, onChange: (id) => setLevelId(id) },
+    level: { value: levelId, options: LEVEL_OPTIONS, onChange: pickLevel },
     "edit level (`)": button(() => toggleEditor()),
     // TEMP until the end block finishes levels (#23)
     "finish level (test)": button(() => useGame.getState().finishLevel()),
@@ -84,7 +107,8 @@ export default function Experience() {
   genValues.current = genControls;
 
   // keep the picker in step when "next level" changes the level
-  useEffect(() => { setLevelControls({ level: levelId }); }, [levelId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (and back to the level once a bonus stage picked here is over)
+  useEffect(() => { if (!special) setLevelControls({ level: levelId }); }, [levelId, special]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -94,12 +118,17 @@ export default function Experience() {
         <group> 
 
           <Lights />
-          {editing ? <LevelEditor /> : <Level
-            key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
-            levelId={levelId}
-            count={blocksCount}
-            seed={blocksSeed}
-          />}
+          {/* the level stays loaded (hidden) during a special stage, so it
+              carries on where it left off when the ball comes back */}
+          <group visible={!special}>
+            {editing ? (editMode === "stage" ? <StageEditor /> : <LevelEditor />) : <Level
+              key={`${levelId}:${levelVersion}`} // a new level loads fresh (player back at the start)
+              levelId={levelId}
+              count={blocksCount}
+              seed={blocksSeed}
+            />}
+          </group>
+          {special && !editing && <SpecialStage key={special.startedAt} id={special.id} />}
 
           </group>
 

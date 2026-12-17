@@ -10,6 +10,7 @@ import { measureLevel, difficultyLabel } from "../levels/difficulty.js";
 import { LEVELS } from "../levels/index.js";
 import { THEMES } from "../levels/themes.js";
 import useGame from "../stores/useGame.jsx";
+import { startFromStage } from "./StageToolbar.jsx";
 
 const TOOLS = [
   { id: "select", label: "Select", key: "V", icon: "➚" },
@@ -75,13 +76,28 @@ export default function EditorToolbar() {
         <span className="ed-sep" />
         <button className="ed-play" onClick={() => playTest()} title="Play from the start (T plays from the block under the cursor)">▶ Play</button>
         <span className="ed-grow" />
-        <select value="" onChange={(e) => { const v = e.target.value; e.target.value = ""; v === "new" ? newLevel() : startFromLevel(v); }} title="Start from a level">
+        <select value="" onChange={(e) => {
+          const v = e.target.value;
+          e.target.value = "";
+          if (v.startsWith("stage:")) startFromStage(v.slice(6));
+          else if (v === "new") newLevel();
+          else startFromLevel(v);
+        }} title="Start from a level, or make a special stage (#42)">
           <option value="" disabled>Start from…</option>
-          <option value="new">New blank level</option>
-          {Object.entries(LEVELS).filter(([id]) => id !== "edited").map(([id, l]) => (
-            <option key={id} value={id}>{l.name ?? id}</option>
-          ))}
+          <optgroup label="Levels">
+            <option value="new">New blank level</option>
+            {Object.entries(LEVELS).filter(([id]) => id !== "edited").map(([id, l]) => (
+              <option key={id} value={id}>{l.name ?? id}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Special stages">
+            <option value="stage:tube">Tube Run</option>
+            <option value="stage:downhill">Downhill Race</option>
+            <option value="stage:new:tube">New tube run</option>
+            <option value="stage:new:downhill">New downhill</option>
+          </optgroup>
         </select>
+        <button onClick={() => useEditor.getState().setMode("stage")} title="Back to the special stage you were making">Stage ↪</button>
         <button onClick={openFile}>Open…</button>
         <button onClick={pasteJSON}>Paste</button>
         <button onClick={download}>Save</button>

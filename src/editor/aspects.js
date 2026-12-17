@@ -87,6 +87,10 @@ export const ASPECTS = [
   optionAspect("pouch", "Pouch", "▭", "Rations", "ration", "pouch"),
   optionAspect("cigs", "Cigs", "≡", "Rations", "ration", "cigs"),
   optionAspect("joint", "Joint", "⁄", "Rations", "ration", "joint"),
+  // special stage gates (#42): roll onto the block to play the stage
+  optionAspect("tubeGate", "Tube run", "◎", "Special", "special", "tube"),
+  optionAspect("downhillGate", "Downhill", "⛰", "Special", "special", "downhill"),
+  optionAspect("editedGate", "Edited stage", "✎", "Special", "special", "edited"), // made in stage mode
 ];
 
 export const aspectById = (id) => ASPECTS.find((a) => a.id === id);
