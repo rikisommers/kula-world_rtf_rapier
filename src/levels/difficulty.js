@@ -33,6 +33,8 @@ const WARP = "v";
 //   p pit trap, b buried mine: rolling or landing on top kills
 const HAZARDS = { x: "spikes", p: "pit", b: "mine" };
 const DEADLY = { p: true, b: true };
+import { switchedCell } from "../switches.js";
+
 export const DEFAULT_TIME_LIMIT = 120;
 
 // ---------------------------------------------------------------- vectors as [x, y, z]
@@ -324,7 +326,32 @@ export const difficultyLabel = (m) => (m?.solvable ? `difficulty ${m.tier} (${m.
 
 const START = { pos: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0] };
 
+// Switched segments (#48): an optimistic view where every switched block is
+// in both its off and its on place. It doesn't check that the buttons can be
+// pressed in the right order, but levels that need a switch still read as
+// solvable.
+const bothSwitchStates = (blocks) => {
+  if (!blocks.some((b) => b[6]?.switch)) return blocks;
+  const seen = new Set();
+  const out = [];
+  const put = (b) => {
+    const k = k3(b);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(b);
+  };
+  blocks.forEach((b) => {
+    if (!b[6]?.switch) return put(b);
+    for (const state of [{}, { [b[6].switch]: true }]) {
+      const c = switchedCell(b, b[6], state);
+      if (c) put([...c, ...b.slice(3)]);
+    }
+  });
+  return out;
+};
+
 export function measureLevel(blocks, { timeLimit = DEFAULT_TIME_LIMIT, weights = WEIGHTS } = {}) {
+  blocks = bothSwitchStates(blocks);
   const L = indexLevel(blocks);
   const rules = makeRules(L);
   if (!L.end) return { solvable: false, reason: "no end block", score: null };

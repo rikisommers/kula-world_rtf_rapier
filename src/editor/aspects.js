@@ -93,4 +93,50 @@ export const ASPECTS = [
   optionAspect("editedGate", "Edited stage", "✎", "Special", "special", "edited"), // made in stage mode
 ];
 
+// Switches (#48): button pairs and the segments they drive. The switch name
+// and the slide / turn come from the Switch panel (ed().sw).
+const SWITCHED = { switch: undefined, solid: undefined, move: undefined, turn: undefined };
+const switchAspect = (id, label, icon, has, opts) => ({
+  id,
+  label,
+  icon,
+  group: "Switches",
+  hint: `${label}: uses the switch and settings in the Switch panel`,
+  has,
+  set: (cell, on) => {
+    const b = find(cell);
+    if (!b) return;
+    if (!on) return ed().setOptions(cell, { button: undefined, sets: undefined, ...SWITCHED });
+    const o = opts();
+    if (o) ed().setOptions(cell, o);
+  },
+});
+ASPECTS.push(
+  switchAspect("buttonOn", "Button on", "⏻", (b) => !!b?.[6]?.button && b[6].sets !== false, () => ({ ...SWITCHED, button: ed().sw.name, sets: true })),
+  switchAspect("buttonOff", "Button off", "⭘", (b) => !!b?.[6]?.button && b[6].sets === false, () => ({ ...SWITCHED, button: ed().sw.name, sets: false })),
+  switchAspect("appears", "Appears", "◫", (b) => !!b?.[6]?.switch && b[6].solid === true, () => ({ button: undefined, sets: undefined, ...SWITCHED, switch: ed().sw.name, solid: true })),
+  switchAspect("vanishes", "Vanishes", "⬚", (b) => !!b?.[6]?.switch && b[6].solid === false, () => ({ button: undefined, sets: undefined, ...SWITCHED, switch: ed().sw.name, solid: false })),
+  switchAspect("slides", "Slides", "⇥", (b) => !!b?.[6]?.switch && !!b[6].move, () => ({ button: undefined, sets: undefined, ...SWITCHED, switch: ed().sw.name, move: [...ed().sw.move] })),
+  switchAspect("turns", "Turns", "⟳", (b) => !!b?.[6]?.switch && !!b[6].turn, () => {
+    const { name, pivot, axis, quarters } = ed().sw;
+    if (!pivot) {
+      alertOnce();
+      return null;
+    }
+    return { button: undefined, sets: undefined, ...SWITCHED, switch: name, turn: { pivot: [...pivot], axis, quarters } };
+  }),
+  {
+    id: "pivot",
+    label: "Pivot",
+    icon: "✛",
+    group: "Switches",
+    single: true,
+    hint: "click the block a turning segment turns about",
+    has: (b) => !!b && ed().sw.pivot?.join(",") === cellKey(b),
+    set: (cell) => ed().setSw({ pivot: [...cell] }),
+  }
+);
+// Turns need a pivot first: say so in the status bar (no browser dialogs)
+const alertOnce = () => useEditor.setState({ notice: "Pick a pivot first: Switches > Pivot, then click the block to turn about" });
+
 export const aspectById = (id) => ASPECTS.find((a) => a.id === id);

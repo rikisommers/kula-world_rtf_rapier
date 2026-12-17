@@ -19,13 +19,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useThree } from "@react-three/fiber";
-import { OrbitControls, Line } from "@react-three/drei";
+import { OrbitControls, Line, Html } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
 import Block from "../Block.jsx";
 import useGame, { playerTracker } from "../stores/useGame.jsx";
 import useEditor, { cellKey, START } from "./editorStore.js";
 import { aspectById } from "./aspects.js";
 import { startFromLevel, playTest } from "./actions.js";
+import { switchedCell } from "../switches.js";
+import { SWITCH_COLOURS } from "./EditorToolbar.jsx";
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const pickMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -284,11 +286,12 @@ export default function LevelEditor() {
       <Physics paused>
         {blocks.map((b) => (
           <Block
-            key={`${cellKey(b)}:${b[3]}:${b[4]}:${b[5] ? 1 : 0}`}
+            key={`${cellKey(b)}:${b[3]}:${b[4]}:${b[5] ? 1 : 0}:${b[6]?.button ?? ""}`}
             position={b.slice(0, 3)}
             blockType={cellKey(b) === START.join(",") && b[3] === "cube" && !b[5] && !b[6] ? "start" : b[3]}
             material={b[4]}
             hasCoin={b[5]}
+            options={b[6]?.button ? { button: b[6].button, sets: b[6].sets } : undefined}
           />
         ))}
       </Physics>
@@ -335,9 +338,53 @@ export default function LevelEditor() {
       {blocks.filter((b) => b[6]?.ration).map((b) => (
         <mesh key={`ration:${cellKey(b)}`} position={[b[0], b[1] + 0.7, b[2]]} geometry={rationMarker} material={rationMaterial} />
       ))}
+      <SwitchMarks blocks={blocks} />
       {links.map(([a, b], i) => (
         <Line key={i} points={[a, [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 2, (a[2] + b[2]) / 2], b]} color="#a855f7" lineWidth={2} dashed dashSize={0.3} gapSize={0.2} />
       ))}
     </>
   );
+}
+
+// Switches (#48): a label on each button and switched block (switch name and
+// what it does), and for slides and turns a wireframe ghost where the block
+// goes when its switch is on, with the turn's pivot marked
+const ghostBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.96, 0.96));
+const WHAT = (o) => (o.button ? (o.sets === false ? "off" : "on") : o.solid === true ? "appears" : o.solid === false ? "vanishes" : o.move ? "slides" : o.turn ? "turns" : "");
+function SwitchMarks({ blocks }) {
+  const marks = useMemo(
+    () =>
+      blocks
+        .filter((b) => b[6]?.button || b[6]?.switch)
+        .map((b) => {
+          const o = b[6];
+          const name = o.button ?? o.switch;
+          const ghost = o.move || o.turn ? switchedCell(b, o, { [name]: true }) : null;
+          return { key: cellKey(b), at: b.slice(0, 3), name, what: WHAT(o), ghost, pivot: o.turn?.pivot, colour: SWITCH_COLOURS[name] ?? "#ffffff" };
+        }),
+    [blocks]
+  );
+  return marks.map((m) => (
+    <group key={`sw:${m.key}`}>
+      <Html position={[m.at[0], m.at[1] + 0.85, m.at[2]]} center style={{ pointerEvents: "none" }}>
+        <div style={{ background: m.colour, color: "#111", font: "600 11px system-ui", padding: "1px 5px", borderRadius: 4, whiteSpace: "nowrap", opacity: 0.9 }}>
+          {m.name} {m.what}
+        </div>
+      </Html>
+      {m.ghost && (
+        <>
+          <lineSegments position={m.ghost} geometry={ghostBox}>
+            <lineBasicMaterial color={m.colour} />
+          </lineSegments>
+          <Line points={[m.at, m.ghost]} color={m.colour} lineWidth={1} dashed dashSize={0.15} gapSize={0.1} />
+        </>
+      )}
+      {m.pivot && (
+        <mesh position={[m.pivot[0], m.pivot[1] + 0.6, m.pivot[2]]}>
+          <sphereGeometry args={[0.1, 12, 8]} />
+          <meshBasicMaterial color={m.colour} />
+        </mesh>
+      )}
+    </group>
+  ));
 }

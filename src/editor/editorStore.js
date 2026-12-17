@@ -49,6 +49,9 @@ const useEditor = create((set, get) => ({
   aspect: "coin",
   layer: -1, // y of the build grid's cells
   stroke: false, // inside a drag stroke: edits merge into one undo step
+  // Switches brush (#48): which switch the Switches aspects put on a block,
+  // and how a slide / turn moves it (the toolbar's Switch panel)
+  sw: { name: "A", move: [0, 0, -1], axis: "y", quarters: 1, pivot: null },
 
   setEditing: (editing) => set({ editing, linking: null }),
   setMode: (mode) => {
@@ -66,6 +69,8 @@ const useEditor = create((set, get) => ({
     get().save();
   },
   setAspect: (aspect) => set({ aspect, tool: "aspect" }),
+  setSw: (patch) => set((s) => ({ sw: { ...s.sw, ...patch }, notice: null })),
+  notice: null, // a one-line message for the status bar
   setLayer: (layer) => set({ layer: Math.max(-30, Math.min(30, layer)) }),
   // A drag stroke: the first change pushes one undo step, the rest join it
   beginStroke: () => set({ stroke: "new" }),
@@ -139,6 +144,21 @@ const useEditor = create((set, get) => ({
       else b.length = 6;
       return bs;
     }),
+  // Set several options at once; an undefined value clears that option
+  setOptions: (cell, patch) =>
+    get().edit((bs) => {
+      const b = bs.find((b) => cellKey(b) === key(...cell));
+      if (!b) return null;
+      while (b.length < 6) b.push(false);
+      const opts = { ...(b[6] ?? {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) delete opts[k];
+        else opts[k] = v;
+      }
+      if (Object.keys(opts).length) b[6] = opts;
+      else b.length = 6;
+      return bs;
+    }),
   toggleCoin: (cell) =>
     get().edit((bs) => {
       const b = bs.find((b) => cellKey(b) === key(...cell));
@@ -161,7 +181,8 @@ const useEditor = create((set, get) => ({
     const [dx, dy, dz] = [START[0] - cell[0], START[1] - cell[1], START[2] - cell[2]];
     if (!dx && !dy && !dz) return;
     get().edit((bs) => bs.map((b) => {
-      const o = b[6]?.warpTo ? { ...b[6], warpTo: [b[6].warpTo[0] + dx, b[6].warpTo[1] + dy, b[6].warpTo[2] + dz] } : b[6];
+      let o = b[6]?.warpTo ? { ...b[6], warpTo: [b[6].warpTo[0] + dx, b[6].warpTo[1] + dy, b[6].warpTo[2] + dz] } : b[6];
+      if (o?.turn) o = { ...o, turn: { ...o.turn, pivot: [o.turn.pivot[0] + dx, o.turn.pivot[1] + dy, o.turn.pivot[2] + dz] } }; // #48
       const moved = [b[0] + dx, b[1] + dy, b[2] + dz, ...b.slice(3, 6)];
       return o ? [...moved, o] : moved;
     }), { selected: [...START] });
