@@ -23,7 +23,7 @@ export const ROUND_SECONDS = 120; // time limit per level
 export const LEVEL_ORDER = RAMP; // "next level" order: easiest to hardest (issue #21)
 const TIME_BONUS = 10; // points per second left
 
-const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, holstered: false, droppedGun: null, broken: [], blockHits: {}, health: 100, effects: {}, hitAt: 0, timeAdded: 0, special: null, specialsDone: [], specialResult: null };
+const fresh = { points: 0, keysFound: 0, secretsFound: 0, coinsFound: 0, review: null, gun: false, ammo: 0, holstered: false, droppedGun: null, broken: [], blockHits: {}, health: 100, effects: {}, hitAt: 0, timeAdded: 0, special: null, specialsDone: [], specialResult: null, switches: {} };
 
 // Special stages (issue #42): points per coin, and the bonus for collecting
 // the stage's target number of coins
@@ -175,6 +175,9 @@ const useGame = create(subscribeWithSelector((set, get) =>
         pickUpGun: () => set({ gun: true, holstered: false, droppedGun: null }),
         breakBlock: (cell) => set((state) => ({ broken: [...state.broken, `${cell.x},${cell.y},${cell.z}`] })),
         // Several at once (a column coming down), as "x,y,z" keys
+        // button pairs (issue #48, switches.js): switches start off, reset with the level
+        switches: {},
+        setSwitch: (name, value) => set((state) => ({ switches: { ...state.switches, [name]: value } })),
         breakBlocks: (keys) => set((state) => ({ broken: [...state.broken, ...keys] })),
         // Shots each breakable block has taken this attempt, by "x,y,z"
         blockHits: {},

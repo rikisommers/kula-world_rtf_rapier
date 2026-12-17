@@ -58,7 +58,7 @@ export default function Pickup({ kind, object, scale, rotation, offset }) {
   const cfg = PICKUPS[kind];
   const root = useRef();
   const spin = useRef();
-  const where = useRef(null); // world position, found once
+  const where = useRef(new THREE.Vector3()); // world position (blocks in switched segments move, #48)
   const taken = useRef(false); // set at once: state only updates on the next render
   const [stage, setStage] = useState("idle"); // idle -> flourish -> gone
   const seed = useGame((s) => s.blocksSeed);
@@ -103,8 +103,7 @@ export default function Pickup({ kind, object, scale, rotation, offset }) {
   useFrame((_, dt) => {
     if (taken.current || !root.current) return;
     spin.current.rotation.y += dt * cfg.spin;
-    if (!where.current) where.current = root.current.getWorldPosition(new THREE.Vector3());
-    const w = where.current;
+    const w = root.current.getWorldPosition(where.current);
     const dx = w.x - playerTracker.x, dy = w.y - playerTracker.y, dz = w.z - playerTracker.z;
     if (dx * dx + dy * dy + dz * dz < REACH * REACH) pick();
   });

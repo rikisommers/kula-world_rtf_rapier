@@ -67,10 +67,39 @@ const withGate = (blocks, kind) => {
 const BAKED = Object.fromEntries(BAKED_LEVELS.map((l, i) => [l.id, { name: l.name, theme: THEMES[l.theme], blocks: withGate(l.blocks, i % 2 ? "downhill" : "tube"), difficulty: l.difficulty }]));
 const ramp = Object.keys(BAKED).sort((a, b) => BAKED[a].difficulty.score - BAKED[b].difficulty.score);
 
+// Buttons (issue #48): three button pairs, each with an "on" and an "off"
+// button side by side. Red makes a bridge appear over a gap, blue slides a
+// section in from the side to fill the next gap, green swings an arm round
+// a quarter turn to make the last stretch. Press a pair's other button to
+// put it back.
+const btn = (x, y, z, name, sets) => cube(x, y, z, "t", false, { button: name, sets });
+const sw = (x, y, z, opts) => cube(x, y, z, "t", false, opts);
+const buttons = level({
+  blocks: [
+    box([-1, 1], [-1, -1], [1, -3], "t"), // start, and the red pair's bay
+    btn(1, -1, -3, "red", true),
+    btn(-1, -1, -3, "red", false),
+    path([[0, -1, -4], [0, -1, -6]], "m").map((b) => [...b.slice(0, 6), { switch: "red", solid: true }]), // the bridge
+    box([-1, 1], [-1, -1], [-7, -8], "t"), // the blue pair's bay
+    btn(1, -1, -8, "blue", true),
+    btn(-1, -1, -8, "blue", false),
+    path([[3, -1, -9], [3, -1, -11]], "n").map((b) => [...b.slice(0, 6), { switch: "blue", move: [-3, 0, 0] }]), // slides in
+    box([-1, 1], [-1, -1], [-12, -13], "t"), // the green pair's bay
+    btn(1, -1, -13, "green", true),
+    btn(-1, -1, -13, "green", false),
+    cube(0, -1, -14, "t"), // the arm's pivot
+    path([[1, -1, -14], [3, -1, -14]], "o").map((b) => [...b.slice(0, 6), { switch: "green", turn: { pivot: [0, -1, -14], axis: "y", quarters: 1 } }]), // swings round
+    box([-1, 1], [-1, -1], [-18, -19], "t"),
+  ],
+  coins: [[0, -1, -5], [3, -1, -10], [2, -1, -14]], // on the switched blocks (their own places)
+  end: [0, -1, -19],
+});
+
 export const LEVELS = {
   ...Object.fromEntries(ramp.map((id) => [id, BAKED[id]])),
   // a test level for the traps, outside the run
   traps: { name: "Test: Traps", theme: THEMES.tarmac, blocks: traps, difficulty: measureLevel(traps) },
+  buttons: { name: "Test: Buttons", theme: THEMES.tarmac, blocks: buttons, difficulty: measureLevel(buttons) },
   specials: { name: "Test: Special stages", theme: THEMES.garden, blocks: specials, difficulty: measureLevel(specials) },
 };
 export const RAMP = ramp;

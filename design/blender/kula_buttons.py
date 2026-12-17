@@ -52,7 +52,7 @@ def yellow_cap(on):
     b.inputs["Roughness"].default_value = 0.35
     b.inputs["Coat Weight"].default_value = 0.5
     b.inputs["Emission Color"].default_value = lin(CAP)
-    b.inputs["Emission Strength"].default_value = 0.5 if on else 0.0
+    b.inputs["Emission Strength"].default_value = 0.0  # no glow: pressed just means down
     return m
 
 
@@ -91,7 +91,7 @@ def cap_material(colour, on, hexcol=None):
     return m
 
 
-def lathe(name, profile, c, mat, segs=64):
+def lathe(name, profile, c, mat, segs=64, fill=True):
     """A round part from a (radius, z) profile, bottom to top"""
     bm = bmesh.new()
     rings = []
@@ -102,7 +102,7 @@ def lathe(name, profile, c, mat, segs=64):
         for i in range(segs):
             j = (i + 1) % segs
             bm.faces.new((a[i], a[j], b[j], b[i]))
-    bm.faces.new(rings[-1])
+    if fill: bm.faces.new(rings[-1])
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     for p in me.polygons: p.use_smooth = True
     me.materials.append(mat)
@@ -127,25 +127,15 @@ def button(c, x, colour, on):
     for i, (dx, dy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
         bolt = lathe(f"{tag}_Bolt{i}", [(0.032, 0), (0.032, 0.014), (0.024, 0.024), (0.0, 0.026)], c, plate, segs=6)  # hex heads
         bolt.location = at + Vector((dx * 0.35, dy * 0.35, 0.54))
-    # a deep collar round the cap, with a hazard-striped ring
-    collar = lathe(f"{tag}_Collar", [(0.38, 0.0), (0.38, 0.06), (0.36, 0.075), (0.3, 0.075), (0.3, 0.02)], c, plate)
-    collar.location = at + Vector((0, 0, 0.54))
-    ring = lathe(f"{tag}_Hazard", [(0.43, 0.0), (0.43, 0.004), (0.385, 0.004)], c, hazard_material(), segs=96)
+    # a hazard-striped ring round the cap (no collar, no light: plainer, so
+    # how it works is more of a guess - PR feedback)
+    ring = lathe(f"{tag}_Hazard", [(0.43, 0.0), (0.43, 0.004), (0.385, 0.004), (0.385, 0.0)], c, hazard_material(), segs=96, fill=False)
     ring.location = at + Vector((0, 0, 0.54))
-    # the cap: a thick machine push-button with a grip lip; it stands proud
-    # of the collar when off, and sits down inside it, lit, when on
+    # the cap: a machine push-button half the old size, standing on the plate;
+    # it sinks into the block when pressed
     sink = -0.05 if on else 0.0
-    cap = lathe(f"{tag}_Cap", [(0.27, 0.0), (0.27, 0.1), (0.285, 0.105), (0.285, 0.125), (0.26, 0.135), (0.18, 0.145), (0.0, 0.148)], c, yellow_cap(on))
-    cap.location = at + Vector((0, 0, 0.56 + sink))
-    # a light ring set in the collar: dark when off, lit with the cap when on
-    led = lathe(f"{tag}_LED", [(0.365, 0.0), (0.365, 0.006), (0.3, 0.006)], c, cap_material(colour, on))
-    led.location = at + Vector((0, 0, 0.54 + 0.075))
-    if on:  # light spills onto the bezel
-        bpy.ops.object.light_add(type="POINT", location=at + Vector((0, 0, 0.75)))
-        l = bpy.context.object; l.name = f"{tag}_Light"
-        for cc in l.users_collection: cc.objects.unlink(l)
-        c.objects.link(l)
-        l.data.energy = 6; l.data.color = lin(COLOURS[colour])[:3]; l.data.shadow_soft_size = 0.2
+    cap = lathe(f"{tag}_Cap", [(0.135, 0.0), (0.135, 0.1), (0.1425, 0.105), (0.1425, 0.125), (0.13, 0.135), (0.09, 0.145), (0.0, 0.148)], c, yellow_cap(on))
+    cap.location = at + Vector((0, 0, 0.54 + sink))
 
 
 def switched_block(c, x, colour, on):
@@ -164,15 +154,12 @@ def switched_block(c, x, colour, on):
 
 def build():
     c, sc = coll()
-    button(c, 0.0, "red", False)
-    button(c, 1.6, "red", True)
-    button(c, 3.2, "blue", False)
-    switched_block(c, 5.0, "red", False)
-    switched_block(c, 6.2, "red", True)
+    button(c, 1.6, "red", False)  # up
+    button(c, 4.6, "red", True)  # pressed
     # camera and lights, like the StartEnd studio
     cam = bpy.data.objects.new("BTN_Cam", bpy.data.cameras.new("BTN_Cam")); c.objects.link(cam)
     target = Vector((3.1, Y, 0.55))
-    cam.location = target + Vector((0, -7.4, 3.9))
+    cam.location = target + Vector((0, -5.2, 3.0))
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = 38
     for name, loc, e in (("BTN_Key", (2, Y - 5, 6), 900), ("BTN_Fill", (8, Y + 3, 3), 300)):

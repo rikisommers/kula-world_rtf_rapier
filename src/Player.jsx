@@ -1383,6 +1383,14 @@ export default function Player({ positions }) {
     if (useGame.getState().special) return;
     const dt = Math.min(delta, 1 / 30);
 
+    // The block under a resting ball went (a segment switched away #48, or one
+    // shot out #29): drop onto whatever is below, or out of the level
+    if (!busy.current && !dying.current && blocks.current.size && useGame.getState().phase === "playing") {
+      const { up } = axesOf(g.quaternion);
+      const at = g.position.clone().round();
+      if (!hasBlock(at.clone().sub(up))) landOrFall(begin(), at, up);
+    }
+
     // Holding forward keeps rolling tile after tile
     // (not while a jump is waiting to see if forward is part of it)
     if (getKeys().forward && !busy.current && !pendingJump.current) stepForward();
