@@ -12,7 +12,8 @@ from mathutils import Vector
 
 Y = 0.0
 COLL = "Buttons"
-COLOURS = {"red": "#ff4a2e", "blue": "#2ea8ff"}
+COLOURS = {"red": "#ff4a2e", "blue": "#2ea8ff"}  # the switch's colour: collar light ring + segment lamps
+CAP = "#f2c418"  # the hazard stripes' yellow  # every cap is industrial yellow (PR feedback)
 
 
 def lin(h):
@@ -43,6 +44,18 @@ def copy_of(name, new, c, loc):
     return o
 
 
+def yellow_cap(on):
+    """Industrial yellow, glossy; a warm glow when pressed"""
+    m = bpy.data.materials.get(f"M_BTN_cap_{'on' if on else 'off'}") or bpy.data.materials.new(f"M_BTN_cap_{'on' if on else 'off'}")
+    m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = lin(CAP)
+    b.inputs["Roughness"].default_value = 0.35
+    b.inputs["Coat Weight"].default_value = 0.5
+    b.inputs["Emission Color"].default_value = lin(CAP)
+    b.inputs["Emission Strength"].default_value = 0.5 if on else 0.0
+    return m
+
+
 def hazard_material():
     """Yellow and black stripes round the ring (by angle)"""
     m = bpy.data.materials.get("M_BTN_Hazard") or bpy.data.materials.new("M_BTN_Hazard")
@@ -65,11 +78,11 @@ def hazard_material():
     return m
 
 
-def cap_material(colour, on):
+def cap_material(colour, on, hexcol=None):
     name = f"M_BTN_{colour}_{'on' if on else 'off'}"
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True; nt = m.node_tree; b = nt.nodes["Principled BSDF"]
-    col = lin(COLOURS[colour])
+    col = lin(hexcol or COLOURS[colour])
     b.inputs["Base Color"].default_value = col if on else tuple(v * 0.3 for v in col[:3]) + (1,)
     b.inputs["Roughness"].default_value = 0.28
     b.inputs["Coat Weight"].default_value = 0.6  # glossy plastic
@@ -122,10 +135,10 @@ def button(c, x, colour, on):
     # the cap: a thick machine push-button with a grip lip; it stands proud
     # of the collar when off, and sits down inside it, lit, when on
     sink = -0.05 if on else 0.0
-    cap = lathe(f"{tag}_Cap", [(0.27, 0.0), (0.27, 0.1), (0.285, 0.105), (0.285, 0.125), (0.26, 0.135), (0.18, 0.145), (0.0, 0.148)], c, cap_material(colour, on))
+    cap = lathe(f"{tag}_Cap", [(0.27, 0.0), (0.27, 0.1), (0.285, 0.105), (0.285, 0.125), (0.26, 0.135), (0.18, 0.145), (0.0, 0.148)], c, yellow_cap(on))
     cap.location = at + Vector((0, 0, 0.56 + sink))
     # a light ring set in the collar: dark when off, lit with the cap when on
-    led = lathe(f"{tag}_LED", [(0.335, 0.0), (0.335, 0.004), (0.305, 0.004)], c, cap_material(colour, on))
+    led = lathe(f"{tag}_LED", [(0.365, 0.0), (0.365, 0.006), (0.3, 0.006)], c, cap_material(colour, on))
     led.location = at + Vector((0, 0, 0.54 + 0.075))
     if on:  # light spills onto the bezel
         bpy.ops.object.light_add(type="POINT", location=at + Vector((0, 0, 0.75)))
