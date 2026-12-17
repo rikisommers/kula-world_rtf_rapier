@@ -10,8 +10,12 @@
 //   Paint  (G)  click or drag to change blocks to the brush material
 //   Aspect (A)  click to toggle the aspect brush (coin, key, end, drops...)
 //               on a block; drag to give it to every block along the stroke
-// A stroke stays on the plane of the first face it touched, and undoes as
-// one step. With a brush tool, right-drag orbits, middle-drag pans, the
+// A stroke stays on the plane of the first face it touched (so a drag that
+// starts on a top face keeps building at that height, out over open space),
+// and undoes as one step. Hold Shift to keep a stroke to a straight line
+// along the first direction it moves (#52). Drawing on a block's top moves
+// the build grid up to that height, so the next blocks in open space go in
+// there too; a guide line from the cursor to the ground shows the height. With a brush tool, right-drag orbits, middle-drag pans, the
 // wheel zooms, and holding Space lets the left button orbit. [ and ] move
 // the build grid down / up a level. T play-tests from the block under the
 // cursor, cmd/ctrl-Z undo, shift-cmd/ctrl-Z (or ctrl-Y) redo, Delete removes
@@ -19,7 +23,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useThree } from "@react-three/fiber";
-import { OrbitControls, Line } from "@react-three/drei";
+import { OrbitControls, Line, Html } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
 import Block from "../Block.jsx";
 import useGame, { playerTracker } from "../stores/useGame.jsx";
@@ -62,6 +66,7 @@ export default function LevelEditor() {
   hoverRef.current = hover;
   const pick = useRef();
   const { camera, gl } = useThree();
+  if (import.meta.env?.DEV) window.__editorCam = camera; // tests aim at cells with it
   const [space, setSpace] = useState(false);
 
   // Keep pickups and hazards from reacting to a ball that isn't there
@@ -159,11 +164,23 @@ export default function LevelEditor() {
   // Inside a stroke: the cell under the cursor on the stroke's face plane.
   // Draw strokes lay blocks on the layer in front of that face; the others
   // work on the blocks whose faces make up that plane.
-  const strokeHit = (clientX, clientY, st) => {
+  const strokeHit = (clientX, clientY, st, shift) => {
     aim(clientX, clientY);
     const p = ray.ray.intersectPlane(st.plane, new THREE.Vector3());
     if (!p) return null;
     const c = [p.x, p.y, p.z].map((v, i) => (i === st.axis ? st.value : Math.round(v)));
+    // Shift: a straight line. The first move off the start cell picks the
+    // line's direction; the other in-plane coordinate stays at the start's.
+    if (shift) {
+      if (st.line === undefined) {
+        const d = c.map((v, i) => (i === st.axis ? 0 : Math.abs(v - st.start[i])));
+        const m = Math.max(...d);
+        if (m > 0) st.line = d.indexOf(m);
+      }
+      c.forEach((_, i) => {
+        if (i !== st.axis && i !== st.line) c[i] = st.start[i];
+      });
+    } else st.line = undefined;
     return st.tool === "draw" ? { cell: null, target: c, normal: st.normal } : { cell: c, target: c, normal: st.normal };
   };
 
@@ -214,8 +231,11 @@ export default function LevelEditor() {
         axis,
         value: s.tool === "draw" ? h.target[axis] : h.cell[axis],
         normal: h.normal,
+        start: s.tool === "draw" ? h.target : h.cell,
         done: new Set(),
       };
+      // drawing on top of a block: the build grid moves up to that height
+      if (s.tool === "draw" && !h.onGrid && h.normal[1] === 1 && s.layer !== h.target[1]) s.setLayer(h.target[1]);
       s.beginStroke();
       st.done.add((s.tool === "draw" ? h.target : h.cell).join(","));
       apply(h, st);
@@ -229,7 +249,7 @@ export default function LevelEditor() {
     const move = (e) => {
       const st = strokeRef.current;
       if (st) {
-        const h = strokeHit(e.clientX, e.clientY, st);
+        const h = strokeHit(e.clientX, e.clientY, st, e.shiftKey);
         if (!h) return;
         const k = (st.tool === "draw" ? h.target : h.cell).join(",");
         setHover(h);
@@ -274,6 +294,8 @@ export default function LevelEditor() {
     : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
   const color = TOOL_COLOR[tool];
+  // the ground for the height guide: the lowest block, or the grid if lower
+  const ground = useMemo(() => Math.min(layer, ...blocks.map((b) => b[1])), [blocks, layer]);
   const showAt = hover && (tool === "draw" ? hover.target : hover.cell);
 
   return (
@@ -305,6 +327,7 @@ export default function LevelEditor() {
         <meshBasicMaterial color="#2ecc71" />
       </mesh>
 
+      {showAt && tool === "draw" && <HeightGuide at={showAt} ground={ground} color={color} />}
       {showAt && (
         <>
           <mesh position={showAt}>
@@ -338,6 +361,27 @@ export default function LevelEditor() {
       {links.map(([a, b], i) => (
         <Line key={i} points={[a, [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 2, (a[2] + b[2]) / 2], b]} color="#a855f7" lineWidth={2} dashed dashSize={0.3} gapSize={0.2} />
       ))}
+    </>
+  );
+}
+
+// Height guide (#52): a line from the cell the cursor is on down to the
+// ground, with a mark where it lands and the height on a tag, so it's clear
+// how high a new block goes
+function HeightGuide({ at, ground, color }) {
+  const drop = at[1] - ground;
+  return (
+    <>
+      {drop > 0 && <Line points={[[at[0], at[1] - 0.5, at[2]], [at[0], ground - 0.5, at[2]]]} color={color} lineWidth={1.5} dashed dashSize={0.2} gapSize={0.12} />}
+      {drop > 0 && (
+        <mesh position={[at[0], ground - 0.49, at[2]]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.18, 0.26, 24]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+      )}
+      <Html position={[at[0] + 0.6, at[1] + 0.6, at[2]]} style={{ pointerEvents: "none" }}>
+        <div style={{ background: color, color: "#111", font: "600 11px system-ui", padding: "1px 5px", borderRadius: 4, whiteSpace: "nowrap" }}>y {at[1]}</div>
+      </Html>
     </>
   );
 }

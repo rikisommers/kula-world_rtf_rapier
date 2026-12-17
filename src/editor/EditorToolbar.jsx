@@ -22,9 +22,9 @@ const TOOLS = [
 
 const HINT = {
   select: "Click a block to select it · drag to orbit · Delete removes it",
-  draw: "Click or drag to lay blocks on a face, or on the grid in open space · [ ] move the grid",
+  draw: "Click or drag to lay blocks · drag from a top keeps that height · Shift: straight line · [ ] move the grid",
   erase: "Click or drag across blocks to remove them",
-  paint: "Click or drag across blocks to change them to the brush",
+  paint: "Click or drag across blocks to change them to the brush · Shift: straight line",
   aspect: "Click a block to toggle the aspect · drag to give it along a row",
 };
 
