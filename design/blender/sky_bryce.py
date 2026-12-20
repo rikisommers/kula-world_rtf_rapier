@@ -31,6 +31,8 @@ HIGH_SKY = {
     "sunset": [(0.0, "#3a1830"), (0.5, "#ffb050"), (0.508, "#ff7a3c"), (0.53, "#c8407a"), (0.6, "#4a2a7a"), (1.0, "#05051a")],
     "alien": [(0.0, "#2a3a2a"), (0.5, "#d8f0b0"), (0.51, "#8ad8a0"), (0.56, "#1f8a7a"), (0.7, "#0a3a4a"), (1.0, "#020e18")],
     "canyon": [(0.0, "#8a7060"), (0.5, "#e8dcc8"), (0.51, "#a8c8e8"), (0.56, "#3a76d0"), (0.7, "#0a2a8a"), (1.0, "#020a30")],
+    "dawn": [(0.0, "#8a7a8a"), (0.5, "#ffd8c0"), (0.51, "#ffc0b0"), (0.55, "#c8a0d0"), (0.66, "#6a78c0"), (1.0, "#101a4a")],
+    "polar": [(0.0, "#30405a"), (0.5, "#c8d8f0"), (0.508, "#f0c8d8"), (0.53, "#7088c0"), (0.62, "#1a2a6a"), (1.0, "#02040f")],
 }
 
 
@@ -54,7 +56,9 @@ HIGH_PANO_SIZE = {"alien": (8192, 4096)}  # moss levels use it (#46)
 # rounder; less haze so the land and water keep their colour
 HIGH_TWEAK = {
     "sunset": dict(haze_dist=3800 * 55, clouds=dict(stretch=0.55, cover=0.56)),
-    "alien": dict(clouds=dict(cover=0.53)),  # a little less cloud than 0.5
+    "alien": dict(clouds=dict(cover=0.53)),
+    "dawn": dict(haze_dist=4500 * 42, water="#3a4a8a"),
+    "polar": dict(haze_dist=5000 * 38),  # a little less cloud than 0.5
     "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
 }
 
@@ -107,6 +111,30 @@ LOOKS = {
         water="#0a2a3a", ripple=0.03, gloss=0.015,
         terrace=6, seed=5, hero=dict(yaw=-15, dist=900, size=1100, height=330),
         views=[dict(yaw=-15, pitch=4, z=12, lens=28), dict(yaw=120, pitch=3, z=20, lens=24)]),
+    # Dawn (garden): soft low morning sun, peach and lilac, green islands, pink-lit puffs
+    "dawn": dict(
+        sky=[(0.0, "#8a7a8a"), (0.5, "#ffd8c0"), (0.53, "#ffc0b0"), (0.6, "#c8a0d0"), (0.75, "#7a88c8"), (1.0, "#3a4a9a")],
+        haze="#ffd8c0", haze_dist=4500,
+        sun=(0.55, 0.8, 0.14), sun_color="#ffe0c0", sun_power=3.4, disc=1.1, halo=1.0,
+        ambient="#9a8ab0", amb=0.45,
+        clouds=dict(height=1300, scale=1500, cover=0.52, lit="#ffe0d8", shade="#a88ab8", stretch=1.0, soft=0.1),
+        rock=[(0.0, "#5a4a50"), (0.4, "#9a8080"), (0.65, "#c8a8a0"), (1.0, "#e8d0c8")],
+        strata=5.0, shore="#5a8a3a", shore_line=0.42, snow="#fff4f0", snow_line=0.86,
+        water="#2a3a6a", ripple=0.05, gloss=0.025,
+        terrace=0, seed=41, hero=dict(yaw=-30, dist=1100, size=1300, height=420),
+        views=[dict(yaw=-35, pitch=3, z=16, lens=28), dict(yaw=150, pitch=3, z=24, lens=24)]),
+    # Polar (ice): the sun just over the horizon, a near-black sky, peaks deep in snow
+    "polar": dict(
+        sky=[(0.0, "#30405a"), (0.5, "#c8d8f0"), (0.515, "#f0c8d8"), (0.56, "#7088c0"), (0.7, "#1a2a6a"), (1.0, "#040820")],
+        haze="#c8d8f0", haze_dist=5000,
+        sun=(-0.3, 1.0, 0.05), sun_color="#ffe8e0", sun_power=2.6, disc=1.0, halo=0.8,
+        ambient="#6a80b0", amb=0.55,
+        clouds=dict(height=1500, scale=2000, cover=0.58, lit="#e8f0ff", shade="#5a6a9a", stretch=0.7, soft=0.08),
+        rock=[(0.0, "#1a2030"), (0.4, "#3a4a60"), (0.7, "#6a7a90"), (1.0, "#a8b8c8")],
+        strata=6.0, shore="#d8e4f0", shore_line=0.05, snow="#f4f8ff", snow_line=0.22,
+        water="#050a1a", ripple=0.04, gloss=0.015,
+        terrace=0, seed=53, hero=dict(yaw=20, dist=1000, size=1300, height=620),
+        views=[dict(yaw=15, pitch=3, z=16, lens=28), dict(yaw=-160, pitch=3, z=24, lens=24)]),
 }
 
 
