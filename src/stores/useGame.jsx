@@ -248,3 +248,9 @@ export default useGame;
 
 // Dev-only handle for automated play-tests (screenshots, input bugs)
 if (import.meta.env.DEV) window.__kula = { useGame, playerTracker };
+
+// ?level=mossyRuins opens that level straight away (for testing)
+{
+  const id = new URLSearchParams(location.search).get("level");
+  if (id) useGame.getState().loadLevel(id);
+}

@@ -6,17 +6,12 @@ import * as THREE from "three";
 import { useMemo } from "react";
 import { useTexture } from "@react-three/drei";
 
-// "high": from 15 km up, in the stratosphere (4096 x 2048); "low": 40 m
-// above the water (round 1, 2048 x 1024)
+// From 15 km up, in the stratosphere: 4096 x 2048 (alien 8192 x 4096)
 export const PANOS = {
   "classic high": "/sky/bryce-classic-high.jpg",
   "sunset high": "/sky/bryce-sunset-high.jpg",
   "alien high": "/sky/bryce-alien-high.jpg",
   "canyon high": "/sky/bryce-canyon-high.jpg",
-  "classic low": "/sky/bryce-classic.jpg",
-  "sunset low": "/sky/bryce-sunset.jpg",
-  "alien low": "/sky/bryce-alien.jpg",
-  "canyon low": "/sky/bryce-canyon.jpg",
 };
 
 // The Bryce sky each level theme gets (keys of THEMES); others: DEFAULT_PANO

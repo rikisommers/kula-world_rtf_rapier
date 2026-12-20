@@ -47,10 +47,14 @@ def stratos(key, L):
     return L
 
 
+# 360 sizes for the high skies; 4096 x 2048 unless named here
+HIGH_PANO_SIZE = {"alien": (8192, 4096)}  # moss levels use it (#46)
+
 # per look, on top of stratos(): streaky clouds smear up close, so they get
 # rounder; less haze so the land and water keep their colour
 HIGH_TWEAK = {
     "sunset": dict(haze_dist=3800 * 55, clouds=dict(stretch=0.55, cover=0.56)),
+    "alien": dict(clouds=dict(cover=0.53)),  # a little less cloud than 0.5
     "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
 }
 
@@ -498,5 +502,5 @@ if __name__ == "__main__":
             for i, c in enumerate(cams):
                 if ALT: render(sc, c, os.path.join(OUT_DIR, f"bryce-{k}-high-{'ab'[i]}.png"), 2048, 1536)
                 else: render(sc, c, os.path.join(OUT_DIR, f"bryce-{k}-{'ab'[i]}.png"), 640, 480)
-            if ALT: render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-high-pano.png"), 4096, 2048)
+            if ALT: render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-high-pano.png"), *HIGH_PANO_SIZE.get(k, (4096, 2048)))
             else: render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-pano.png"), 2048, 1024)

@@ -53,7 +53,7 @@ export default function Background() {
   // Bryce-style 360 skies from Blender, to try in place of the procedural one
   // "by theme": the level theme's own (THEME_PANOS); or pick any one to try
   const { pano: picked, turn } = useControls("bryce sky", {
-    // ?sky=alien-high (or classic-low, off, ...) picks one from the address bar
+    // ?sky=alien-high (or sunset-high, off, ...) picks one from the address bar
     pano: { value: (new URLSearchParams(location.search).get("sky") ?? "by theme").replace("-", " "), options: ["by theme", "off", ...Object.keys(PANOS)] },
     turn: { value: 0, min: -180, max: 180, step: 1 },
   });
