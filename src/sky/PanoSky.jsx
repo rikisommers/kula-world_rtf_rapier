@@ -6,11 +6,17 @@ import * as THREE from "three";
 import { useMemo } from "react";
 import { useTexture } from "@react-three/drei";
 
+// "high": from 15 km up, in the stratosphere (4096 x 2048); "low": 40 m
+// above the water (round 1, 2048 x 1024)
 export const PANOS = {
-  classic: "/sky/bryce-classic.jpg",
-  sunset: "/sky/bryce-sunset.jpg",
-  alien: "/sky/bryce-alien.jpg",
-  canyon: "/sky/bryce-canyon.jpg",
+  "classic high": "/sky/bryce-classic-high.jpg",
+  "sunset high": "/sky/bryce-sunset-high.jpg",
+  "alien high": "/sky/bryce-alien-high.jpg",
+  "canyon high": "/sky/bryce-canyon-high.jpg",
+  "classic low": "/sky/bryce-classic.jpg",
+  "sunset low": "/sky/bryce-sunset.jpg",
+  "alien low": "/sky/bryce-alien.jpg",
+  "canyon low": "/sky/bryce-canyon.jpg",
 };
 
 const vertexShader = /* glsl */ `
@@ -36,7 +42,7 @@ const fragmentShader = /* glsl */ `
 `;
 
 export default function PanoSky({ id, turn = 0 }) {
-  const map = useTexture(PANOS[id] ?? PANOS.classic);
+  const map = useTexture(PANOS[id] ?? PANOS["classic high"]);
   useMemo(() => {
     map.colorSpace = THREE.SRGBColorSpace;
     // no mipmaps: the wrap seam (u 1 -> 0) would pick a tiny mip there

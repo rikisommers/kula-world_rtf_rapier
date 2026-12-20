@@ -19,7 +19,40 @@ from mathutils import noise, Vector
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT_BLEND = argv[0] if argv else None
 OUT_DIR = argv[1] if len(argv) > 1 else None
-ONLY = argv[2].split(",") if len(argv) > 2 else None
+ONLY = argv[2].split(",") if len(argv) > 2 and argv[2] != "all" else None
+# ALT: camera height in metres. 0 = the sea-level views (round 1); e.g. 15000
+# puts the camera in the stratosphere, over a landscape scaled to match.
+ALT = float(argv[3]) if len(argv) > 3 else 0.0
+
+# Skies seen from high up: deep blue (near black) overhead, the colour packed
+# into a thin band at the horizon
+HIGH_SKY = {
+    "classic": [(0.0, "#9fb4c8"), (0.5, "#d6e2ee"), (0.51, "#a9c6e6"), (0.56, "#4f86d6"), (0.7, "#1a3c9a"), (1.0, "#050e3a")],
+    "sunset": [(0.0, "#3a1830"), (0.5, "#ffb050"), (0.508, "#ff7a3c"), (0.53, "#c8407a"), (0.6, "#4a2a7a"), (1.0, "#05051a")],
+    "alien": [(0.0, "#2a3a2a"), (0.5, "#d8f0b0"), (0.51, "#8ad8a0"), (0.56, "#1f8a7a"), (0.7, "#0a3a4a"), (1.0, "#020e18")],
+    "canyon": [(0.0, "#8a7060"), (0.5, "#e8dcc8"), (0.51, "#a8c8e8"), (0.56, "#3a76d0"), (0.7, "#0a2a8a"), (1.0, "#020a30")],
+}
+
+
+def stratos(key, L):
+    """The same look, rescaled for a camera ALT metres up."""
+    L = dict(L)
+    L["sky"] = HIGH_SKY[key]
+    L["haze_dist"] = L["haze_dist"] * 28
+    L["clouds"] = dict(L["clouds"], height=L["clouds"]["height"] * 2.2, scale=L["clouds"]["scale"] * 3)
+    L["ripple_scale"] = 0.002
+    L["ripple"] = L["ripple"] * 0.5
+    for k, v in HIGH_TWEAK.get(key, {}).items():
+        L[k] = dict(L[k], **v) if isinstance(v, dict) else v
+    return L
+
+
+# per look, on top of stratos(): streaky clouds smear up close, so they get
+# rounder; less haze so the land and water keep their colour
+HIGH_TWEAK = {
+    "sunset": dict(haze_dist=3800 * 55, clouds=dict(stretch=0.55, cover=0.56)),
+    "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
+}
 
 LOOKS = {
     # Classic: blue sky, cumulus, pink-tan strata peaks with snow, mirror lake
@@ -252,8 +285,8 @@ def terrain_material(name, L):
     col = g.mixc(shore, col, lin(L["shore"]))
     snow = g.m("MULTIPLY", g.smooth(zj, L["snow_line"], L["snow_line"] + 0.05), g.smooth(nzz, 0.45, 0.7))
     col = g.mixc(snow, col, lin(L["snow"]))
-    bn = g.add("ShaderNodeTexNoise", Scale=0.08, Detail=8.0, Roughness=0.6)
-    g.link(tc.outputs["Object"], bn.inputs["Vector"])
+    bn = g.add("ShaderNodeTexNoise", Scale=300.0, Detail=8.0, Roughness=0.6)
+    g.link(tc.outputs["Generated"], bn.inputs["Vector"])
     bump = g.add("ShaderNodeBump", Strength=0.55, Distance=2.0)
     g.link(bn.outputs["Fac"], bump.inputs["Height"])
     p = g.add("ShaderNodeBsdfPrincipled", Roughness=0.38, **{"Specular IOR Level": 0.6})
@@ -262,8 +295,8 @@ def terrain_material(name, L):
     return m
 
 
-def add_terrain(name, coll, mat, x, y, size, height, seed, terrace, rot):
-    verts, faces = heightfield(seed, size, height, terrace)
+def add_terrain(name, coll, mat, x, y, size, height, seed, terrace, rot, res=240):
+    verts, faces = heightfield(seed, size, height, terrace, res)
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts, [], faces)
     me.update()
@@ -293,7 +326,7 @@ def water(coll, L):
     tc = g.add("ShaderNodeTexCoord")
     mp = g.add("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1, 2.5, 1)
     g.link(tc.outputs["Object"], mp.inputs["Vector"])
-    n = g.add("ShaderNodeTexNoise", Scale=0.12, Detail=6.0, Roughness=0.55)
+    n = g.add("ShaderNodeTexNoise", Scale=L.get("ripple_scale", 0.12), Detail=6.0, Roughness=0.55)
     g.link(mp.outputs[0], n.inputs["Vector"])
     bump = g.add("ShaderNodeBump", Strength=L["ripple"], Distance=0.5)
     g.link(n.outputs["Fac"], bump.inputs["Height"])
@@ -301,7 +334,7 @@ def water(coll, L):
     p.inputs["Base Color"].default_value = lin(L["water"])
     g.link(bump.outputs[0], p.inputs["Normal"])
     hazed(g, p.outputs[0], L)
-    plane("Water", coll, m, 60000, 0)
+    plane("Water", coll, m, 4e6 if ALT else 60000, 0)
 
 
 def clouds(coll, L):
@@ -323,13 +356,13 @@ def clouds(coll, L):
     mix = g.add("ShaderNodeMixShader")
     g.link(a, mix.inputs[0]); g.link(tr.outputs[0], mix.inputs[1]); g.link(em.outputs[0], mix.inputs[2])
     hazed(g, mix.outputs[0], L, mask=a)
-    plane("Cloud layer", coll, m, 50000, C["height"])
+    plane("Cloud layer", coll, m, 1.5e6 if ALT else 50000, C["height"])
 
 
 # ------------------------------------------------------------------ scene
 def camera(scene, coll, name, yaw, pitch, z, lens, pano=False):
     cd = bpy.data.cameras.new(name)
-    cd.clip_end = 60000
+    cd.clip_end = 5e6
     if pano:
         cd.type = "PANO"
         cd.panorama_type = "EQUIRECTANGULAR"
@@ -343,12 +376,13 @@ def camera(scene, coll, name, yaw, pitch, z, lens, pano=False):
 
 
 def build(key, L):
+    if ALT: L = stratos(key, L)
     L = dict(L, _name=key)
-    name = "Bryce " + key
+    name = "Bryce " + key + (" high" if ALT else "")
     old = bpy.data.scenes.get(name)
     if old: bpy.data.scenes.remove(old)
     sc = bpy.data.scenes.new(name)
-    coll = bpy.data.collections.new("BRYCE " + key)
+    coll = bpy.data.collections.new(name.upper())
     sc.collection.children.link(coll)
     sc.world = build_world("BRYCE sky " + key, L)
     water(coll, L)
@@ -367,6 +401,11 @@ def build(key, L):
     yaw = math.radians(H["yaw"])
     # yaw 0 looks along +Y; positive yaw turns left (toward -X)
     hx, hy = -math.sin(yaw) * H["dist"], math.cos(yaw) * H["dist"]
+    if ALT:
+        stratos_land(coll, mat, L, rnd, yaw, sun_yaw)
+        cams = [camera(sc, coll, "View " + "AB"[i], v["yaw"], -24 + i * 6, ALT, 24) for i, v in enumerate(L["views"])]
+        pano = camera(sc, coll, "Pano", 0, 0, ALT, 0, pano=True)
+        return finish(sc, cams, pano)
     add_terrain("Terrain hero", coll, mat, hx, hy, H["size"], H["height"], L["seed"], L["terrace"], rnd.uniform(0, 6))
     # a ring of terrains so every direction of the 360 has land
     for i in range(11):
@@ -388,6 +427,25 @@ def build(key, L):
     for i, v in enumerate(L["views"]):
         cams.append(camera(sc, coll, "View " + "AB"[i], v["yaw"], v["pitch"], v["z"], v["lens"]))
     pano = camera(sc, coll, "Pano", 0, 0, 40, 0, pano=True)
+    return finish(sc, cams, pano)
+
+
+def stratos_land(coll, mat, L, rnd, yaw, sun_yaw):
+    """Mountain ranges and islands spread over ~150 km, seen from ALT up."""
+    H = L["hero"]
+    d = 26000
+    add_terrain("Range hero", coll, mat, -math.sin(yaw) * d, math.cos(yaw) * d,
+                34000, 7000 if not L["terrace"] else 4200, L["seed"], L["terrace"], rnd.uniform(0, 6), res=360)
+    for i in range(38):
+        a = rnd.uniform(0, math.tau)
+        dist = 9000 + (rnd.random() ** 0.7) * 150000
+        if abs(((a - yaw + math.pi) % math.tau) - math.pi) < 0.35 and dist < 45000: continue
+        size = rnd.uniform(6000, 30000) * (0.7 + dist / 150000)
+        add_terrain(f"Range {i}", coll, mat, -math.sin(a) * dist, math.cos(a) * dist,
+                    size, size * rnd.uniform(0.12, 0.26), L["seed"] * 31 + i, L["terrace"], rnd.uniform(0, 6), res=170)
+
+
+def finish(sc, cams, pano):
     sc.camera = cams[0]
     r = sc.render
     r.engine = "CYCLES"
@@ -416,7 +474,7 @@ def gpu():
 def render(sc, cam, path, w, h):
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = w, h
-    sc.render.resolution_percentage = 100
+    sc.render.resolution_percentage = int(os.environ.get("PCT", 100))  # PCT=25 for a quick look
     sc.render.filepath = path
     sc.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True, scene=sc.name)
@@ -425,18 +483,20 @@ def render(sc, cam, path, w, h):
 
 if __name__ == "__main__":
     gpu()
-    blank = bpy.context.scene
+    blank = bpy.context.scene.name
     built = []
     for k, L in LOOKS.items():
         if ONLY and k not in ONLY: continue
         built.append((k,) + build(k, L))
-    if blank.name == "Scene" and len(bpy.data.scenes) > 1:
-        bpy.data.scenes.remove(blank)
+    if blank == "Scene" and blank in bpy.data.scenes and len(bpy.data.scenes) > 1:
+        bpy.data.scenes.remove(bpy.data.scenes[blank])
     if OUT_BLEND:
         bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     if OUT_DIR:
         os.makedirs(OUT_DIR, exist_ok=True)
         for k, sc, cams, pano in built:
             for i, c in enumerate(cams):
-                render(sc, c, os.path.join(OUT_DIR, f"bryce-{k}-{'ab'[i]}.png"), 640, 480)
-            render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-pano.png"), 2048, 1024)
+                if ALT: render(sc, c, os.path.join(OUT_DIR, f"bryce-{k}-high-{'ab'[i]}.png"), 2048, 1536)
+                else: render(sc, c, os.path.join(OUT_DIR, f"bryce-{k}-{'ab'[i]}.png"), 640, 480)
+            if ALT: render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-high-pano.png"), 4096, 2048)
+            else: render(sc, pano, os.path.join(OUT_DIR, f"bryce-{k}-pano.png"), 2048, 1024)
