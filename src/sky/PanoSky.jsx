@@ -19,6 +19,12 @@ export const PANOS = {
   "canyon low": "/sky/bryce-canyon.jpg",
 };
 
+// The Bryce sky each level theme gets (keys of THEMES); others: DEFAULT_PANO
+export const THEME_PANOS = {
+  moss: "alien high",
+};
+export const DEFAULT_PANO = "classic high";
+
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
   void main() {

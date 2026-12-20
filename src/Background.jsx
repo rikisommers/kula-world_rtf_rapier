@@ -5,7 +5,7 @@ import useGame from "./stores/useGame.jsx";
 import { LEVELS } from "./levels/index.js";
 import { THEMES, themeOf } from "./levels/themes.js";
 import Skybox from "./sky/Skybox.jsx";
-import PanoSky, { PANOS } from "./sky/PanoSky.jsx";
+import PanoSky, { PANOS, THEME_PANOS, DEFAULT_PANO } from "./sky/PanoSky.jsx";
 import { useControls } from "leva";
 
 // import { fragmentShader } from "./shaders/fragmentShader";
@@ -51,11 +51,13 @@ export default function Background() {
   const theme = themeOf(LEVELS, levelId);
   const skyId = Object.keys(THEMES).find((k) => THEMES[k] === theme) ?? "test";
   // Bryce-style 360 skies from Blender, to try in place of the procedural one
-  const { pano, turn } = useControls("bryce sky", {
+  // "by theme": the level theme's own (THEME_PANOS); or pick any one to try
+  const { pano: picked, turn } = useControls("bryce sky", {
     // ?sky=alien-high (or classic-low, off, ...) picks one from the address bar
-    pano: { value: (new URLSearchParams(location.search).get("sky") ?? "classic high").replace("-", " "), options: ["off", ...Object.keys(PANOS)] },
+    pano: { value: (new URLSearchParams(location.search).get("sky") ?? "by theme").replace("-", " "), options: ["by theme", "off", ...Object.keys(PANOS)] },
     turn: { value: 0, min: -180, max: 180, step: 1 },
   });
+  const pano = picked === "by theme" ? THEME_PANOS[skyId] ?? DEFAULT_PANO : picked;
   const usePano = pano !== "off";
 
  
