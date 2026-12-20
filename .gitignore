@@ -12,3 +12,6 @@ design/blender/bakes/
 # third-party model downloads: credited in SOURCE.md, not redistributed
 design/blender/weapons/*/*
 !design/blender/weapons/*/SOURCE.md
+
+# rebuilt by design/blender/sky_bryce.py; too big for GitHub (>100 MB)
+design/blender/kula_skies_bryce_high.blend
