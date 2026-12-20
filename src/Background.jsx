@@ -5,6 +5,8 @@ import useGame from "./stores/useGame.jsx";
 import { LEVELS } from "./levels/index.js";
 import { THEMES, themeOf } from "./levels/themes.js";
 import Skybox from "./sky/Skybox.jsx";
+import PanoSky, { PANOS } from "./sky/PanoSky.jsx";
+import { useControls } from "leva";
 
 // import { fragmentShader } from "./shaders/fragmentShader";
 // import { vertexShader } from "./shaders/vertexShader";
@@ -48,6 +50,13 @@ export default function Background() {
   // the theme's skybox (#46): SKIES is keyed by theme id ("test" otherwise)
   const theme = themeOf(LEVELS, levelId);
   const skyId = Object.keys(THEMES).find((k) => THEMES[k] === theme) ?? "test";
+  // Bryce-style 360 skies from Blender, to try in place of the procedural one
+  const { pano, turn } = useControls("bryce sky", {
+    // ?sky=alien (or off) picks one from the address bar
+    pano: { value: new URLSearchParams(location.search).get("sky") ?? "classic", options: ["off", ...Object.keys(PANOS)] },
+    turn: { value: 0, min: -180, max: 180, step: 1 },
+  });
+  const usePano = pano !== "off";
 
  
 
@@ -55,19 +64,25 @@ export default function Background() {
   return (
     <>
 
-          <Skybox skyId={skyId} />
+      {usePano ? (
+        <Suspense fallback={<Skybox skyId={skyId} />}>
+          <PanoSky id={pano} turn={turn} />
+        </Suspense>
+      ) : (
+        <Skybox skyId={skyId} />
+      )}
 
        
 {/* <TransparentEnvironment /> */}
 {/* <Environment preset="forest" background blur={0.1}  /> */}
 
-    <Suspense fallback={null}>
+    {!usePano && <Suspense fallback={null}>
           <Cloud position={[-4, -2, -25]} speed={0.2} opacity={1} />
           {/* <Cloud position={[4, 2, -15]} speed={0.2} opacity={0.5} />
           <Cloud position={[-4, 2, -10]} speed={0.2} opacity={1} />
           <Cloud position={[4, -2, -5]} speed={0.2} opacity={0.5} />
           <Cloud position={[4, 2, 0]} speed={0.2} opacity={0.75} /> */}
-      </Suspense>
+      </Suspense>}
 
 
    {/* <mesh>
