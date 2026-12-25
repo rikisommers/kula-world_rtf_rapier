@@ -63,10 +63,11 @@ HIGH_TWEAK = {
     "volcanic": dict(haze_dist=5000 * 80, water="#3a8a8a", land_count=90, land_scale=1.7,
                      clouds=dict(cover=0.6, soft=0.08),
                      # bold bands like the reference, matte rock
-                     band_m=1200.0, terrace_soft=0.45, rock_rough=0.9, rock_spec=0.15,
-                     rock=[(0.0, "#5e2a26"), (0.12, "#a0402a"), (0.24, "#d0806e"), (0.34, "#f0e2cc"),
-                           (0.44, "#a89ab8"), (0.54, "#7a5478"), (0.62, "#5a8a88"), (0.66, "#b0a0b8"),
-                           (0.76, "#b84a30"), (0.86, "#d0a060"), (0.94, "#eadcc6"), (1.0, "#8a5a70")]),  # a little less cloud than 0.5
+                     band_m=1200.0, band_vary=2.2, terrace_soft=0.45, rock_rough=0.9, rock_spec=0.15,
+                     # stops spaced unevenly: wide beds next to thin seams
+                     rock=[(0.0, "#5e2a26"), (0.05, "#a0402a"), (0.22, "#d0806e"), (0.26, "#f0e2cc"),
+                           (0.31, "#a89ab8"), (0.47, "#7a5478"), (0.5, "#5a8a88"), (0.53, "#b0a0b8"),
+                           (0.71, "#b84a30"), (0.75, "#d0a060"), (0.9, "#eadcc6"), (1.0, "#8a5a70")]),  # a little less cloud than 0.5
     "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
 }
 
@@ -363,6 +364,15 @@ def terrain_material(name, L):
         wob = g.add("ShaderNodeTexNoise", Scale=1.0 / 4000.0, Detail=3.0)
         g.link(geo0.outputs["Position"], wob.inputs["Vector"])
         e = g.m("ADD", g.m("DIVIDE", ps.outputs["Z"], L["band_m"]), g.m("MULTIPLY", wob.outputs["Fac"], 0.35))
+        bv = L.get("band_vary", 0.0)
+        if bv:
+            # vary layer thickness with height only (noise of z alone), so
+            # beds stay level across every mesa but run thin and thick
+            cz0 = g.add("ShaderNodeCombineXYZ")
+            g.link(g.m("DIVIDE", ps.outputs["Z"], L["band_m"] * 3.0), cz0.inputs["Z"])
+            vn = g.add("ShaderNodeTexNoise", Scale=1.0, Detail=4.0, Roughness=0.65)
+            g.link(cz0.outputs[0], vn.inputs["Vector"])
+            e = g.m("ADD", e, g.m("MULTIPLY", vn.outputs["Fac"], bv))
         band = g.m("FRACT", e)
         col = g.ramp(band, L["rock"])
         g.link(tc.outputs["Generated"], wave.inputs["Vector"])
