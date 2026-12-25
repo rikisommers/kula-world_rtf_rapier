@@ -63,7 +63,7 @@ HIGH_TWEAK = {
     "volcanic": dict(haze_dist=5000 * 80, water="#3a8a8a", land_count=90, land_scale=1.7,
                      clouds=dict(cover=0.6, soft=0.08),
                      # bold bands like the reference, matte rock
-                     strata=7.0, strata_mix=0.75, strata_distort=0.4, strata_swirl=0.6, rock_rough=0.9, rock_spec=0.15,
+                     band_m=1200.0, terrace_soft=0.45, rock_rough=0.9, rock_spec=0.15,
                      rock=[(0.0, "#5e2a26"), (0.12, "#a0402a"), (0.24, "#d0806e"), (0.34, "#f0e2cc"),
                            (0.44, "#a89ab8"), (0.54, "#7a5478"), (0.62, "#5a8a88"), (0.66, "#b0a0b8"),
                            (0.76, "#b84a30"), (0.86, "#d0a060"), (0.94, "#eadcc6"), (1.0, "#8a5a70")]),  # a little less cloud than 0.5
@@ -288,6 +288,9 @@ def build_world(name, L):
 
 
 # ------------------------------------------------------------------ terrain
+TERRACE_SOFT = 0.12  # width of each terrace's riser (0..1 of a step); build() sets it per look
+
+
 def heightfield(seed, size, height, terrace, res=240):
     rnd = random.Random(seed)
     off = Vector((rnd.uniform(-500, 500), rnd.uniform(-500, 500), rnd.uniform(-500, 500)))
@@ -311,35 +314,16 @@ def heightfield(seed, size, height, terrace, res=240):
         if terrace:
             t = h * terrace
             f = math.floor(t)
-            h = (f + min(1.0, max(0.0, (t - f - 0.72) / 0.12))) / terrace
+            k = TERRACE_SOFT
+            h = (f + min(1.0, max(0.0, (t - f - (0.84 - k)) / k))) / terrace
         verts.append(((i / (res - 1) - 0.5) * size, (j / (res - 1) - 0.5) * size, h * height * 1.08 - height * 0.08))
     faces = [(j * res + i, j * res + i + 1, (j + 1) * res + i + 1, (j + 1) * res + i)
              for j in range(res - 1) for i in range(res - 1)]
     return verts, faces
 
 
-def terrain_material(name, L):
-    m, g = new_mat(name)
-    tc = g.add("ShaderNodeTexCoord")
-    sep = g.add("ShaderNodeSeparateXYZ"); g.link(tc.outputs["Generated"], sep.inputs[0])
-    z = sep.outputs["Z"]
-    wave = g.add("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Z", Scale=L["strata"],
-                 Distortion=L.get("strata_distort", 3.0), Detail=3.0, **{"Detail Scale": 1.5})
-    sw = L.get("strata_swirl", 0.0)
-    if sw:
-        # bend the bands with a broad noise field, so flat ground shows
-        # swirling contour stripes where it cuts across the layers
-        bn = g.add("ShaderNodeTexNoise", Scale=2.5, Detail=3.0, Roughness=0.5)
-        g.link(tc.outputs["Generated"], bn.inputs["Vector"])
-        zw = g.m("ADD", z, g.m("MULTIPLY", bn.outputs["Fac"], sw))
-        cz = g.add("ShaderNodeCombineXYZ"); g.link(zw, cz.inputs["Z"])
-        g.link(cz.outputs[0], wave.inputs["Vector"])
-    else:
-        g.link(tc.outputs["Generated"], wave.inputs["Vector"])
-    # strata_mix: how much the bands (vs height) pick the rock colour
-    sm = L.get("strata_mix", 0.3)
-    strata = g.m("ADD", g.m("MULTIPLY", wave.outputs["Fac"], sm), g.m("MULTIPLY", z, 1 - sm))
-    col = g.ramp(strata, L["rock"])
+def elevation_rest(g, tc, z, col, L, m):
+    """Shore, snow, bump and the surface, on top of the rock colour."""
     geo = g.add("ShaderNodeNewGeometry")
     nz = g.add("ShaderNodeSeparateXYZ"); g.link(geo.outputs["Normal"], nz.inputs[0])
     nzz = nz.outputs["Z"]
@@ -360,6 +344,44 @@ def terrain_material(name, L):
     g.link(col, p.inputs["Base Color"]); g.link(bump.outputs[0], p.inputs["Normal"])
     hazed(g, p.outputs[0], L)
     return m
+
+
+def terrain_material(name, L):
+    m, g = new_mat(name)
+    tc = g.add("ShaderNodeTexCoord")
+    sep = g.add("ShaderNodeSeparateXYZ"); g.link(tc.outputs["Generated"], sep.inputs[0])
+    z = sep.outputs["Z"]
+    wave = g.add("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Z", Scale=L["strata"],
+                 Distortion=L.get("strata_distort", 3.0), Detail=3.0, **{"Detail Scale": 1.5})
+    sw = L.get("strata_swirl", 0.0)
+    if L.get("band_m"):
+        # layers by absolute elevation, the same across every terrain: the
+        # ground's own relief cuts through them (a little wobble so the lines
+        # aren't ruler-straight)
+        geo0 = g.add("ShaderNodeNewGeometry")
+        ps = g.add("ShaderNodeSeparateXYZ"); g.link(geo0.outputs["Position"], ps.inputs[0])
+        wob = g.add("ShaderNodeTexNoise", Scale=1.0 / 4000.0, Detail=3.0)
+        g.link(geo0.outputs["Position"], wob.inputs["Vector"])
+        e = g.m("ADD", g.m("DIVIDE", ps.outputs["Z"], L["band_m"]), g.m("MULTIPLY", wob.outputs["Fac"], 0.35))
+        band = g.m("FRACT", e)
+        col = g.ramp(band, L["rock"])
+        g.link(tc.outputs["Generated"], wave.inputs["Vector"])
+        return elevation_rest(g, tc, z, col, L, m)
+    if sw:
+        # bend the bands with a broad noise field, so flat ground shows
+        # swirling contour stripes where it cuts across the layers
+        bn = g.add("ShaderNodeTexNoise", Scale=2.5, Detail=3.0, Roughness=0.5)
+        g.link(tc.outputs["Generated"], bn.inputs["Vector"])
+        zw = g.m("ADD", z, g.m("MULTIPLY", bn.outputs["Fac"], sw))
+        cz = g.add("ShaderNodeCombineXYZ"); g.link(zw, cz.inputs["Z"])
+        g.link(cz.outputs[0], wave.inputs["Vector"])
+    else:
+        g.link(tc.outputs["Generated"], wave.inputs["Vector"])
+    # strata_mix: how much the bands (vs height) pick the rock colour
+    sm = L.get("strata_mix", 0.3)
+    strata = g.m("ADD", g.m("MULTIPLY", wave.outputs["Fac"], sm), g.m("MULTIPLY", z, 1 - sm))
+    col = g.ramp(strata, L["rock"])
+    return elevation_rest(g, tc, z, col, L, m)
 
 
 def add_terrain(name, coll, mat, x, y, size, height, seed, terrace, rot, res=240):
@@ -443,7 +465,9 @@ def camera(scene, coll, name, yaw, pitch, z, lens, pano=False):
 
 
 def build(key, L):
+    global TERRACE_SOFT
     if ALT: L = stratos(key, L)
+    TERRACE_SOFT = L.get("terrace_soft", 0.12)
     L = dict(L, _name=key)
     name = "Bryce " + key + (" high" if ALT else "")
     old = bpy.data.scenes.get(name)
