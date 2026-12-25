@@ -32,6 +32,7 @@ HIGH_SKY = {
     "alien": [(0.0, "#2a3a2a"), (0.5, "#d8f0b0"), (0.51, "#8ad8a0"), (0.56, "#1f8a7a"), (0.7, "#0a3a4a"), (1.0, "#020e18")],
     "canyon": [(0.0, "#8a7060"), (0.5, "#e8dcc8"), (0.51, "#a8c8e8"), (0.56, "#3a76d0"), (0.7, "#0a2a8a"), (1.0, "#020a30")],
     "dawn": [(0.0, "#8a7a8a"), (0.5, "#ffd8c0"), (0.51, "#ffc0b0"), (0.55, "#c8a0d0"), (0.66, "#6a78c0"), (1.0, "#101a4a")],
+    "volcanic": [(0.0, "#5a4a5a"), (0.5, "#f0c8b8"), (0.51, "#e8a8b0"), (0.55, "#a888b8"), (0.66, "#5a5a9a"), (1.0, "#101030")],
     "polar": [(0.0, "#30405a"), (0.5, "#c8d8f0"), (0.508, "#f0c8d8"), (0.53, "#7088c0"), (0.62, "#1a2a6a"), (1.0, "#02040f")],
 }
 
@@ -58,7 +59,9 @@ HIGH_TWEAK = {
     "sunset": dict(haze_dist=3800 * 55, clouds=dict(stretch=0.55, cover=0.56)),
     "alien": dict(clouds=dict(cover=0.53)),
     "dawn": dict(haze_dist=4500 * 42, water="#3a4a8a"),
-    "polar": dict(haze_dist=5000 * 38),  # a little less cloud than 0.5
+    "polar": dict(haze_dist=5000 * 38),
+    "volcanic": dict(haze_dist=5000 * 60, water="#3a8a8a", land_count=90, land_scale=1.7,
+                     clouds=dict(cover=0.6, soft=0.08)),  # a little less cloud than 0.5
     "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
 }
 
@@ -135,6 +138,20 @@ LOOKS = {
         water="#050a1a", ripple=0.04, gloss=0.015,
         terrace=0, seed=53, hero=dict(yaw=20, dist=1000, size=1300, height=620),
         views=[dict(yaw=15, pitch=3, z=16, lens=28), dict(yaw=-160, pitch=3, z=24, lens=24)]),
+    # Volcanic ancient ocean (#54): terraced mesas banded like the strata block,
+    # teal mineral flats where the old sea dried, a violet sky glowing pink low
+    "volcanic": dict(
+        sky=[(0.0, "#5a4a5a"), (0.5, "#f0c8b8"), (0.53, "#e8a8b0"), (0.6, "#a888b8"), (0.75, "#6a6aa8"), (1.0, "#2a2a6a")],
+        haze="#f0c8b8", haze_dist=5000,
+        sun=(-0.85, 0.3, 0.16), sun_color="#ffe0c8", sun_power=3.6, disc=1.1, halo=1.0,
+        ambient="#9a88b0", amb=0.45,
+        clouds=dict(height=1500, scale=1600, cover=0.5, lit="#f6d8dc", shade="#8a7aa8", stretch=1.0, soft=0.1),
+        rock=[(0.0, "#6e3a34"), (0.18, "#a5503b"), (0.32, "#c58e86"), (0.46, "#e9dccb"), (0.58, "#b7aab8"),
+              (0.7, "#8c6e86"), (0.82, "#a5503b"), (0.92, "#c69a5c"), (1.0, "#e9dccb")],
+        strata=16.0, shore="#7ab8b0", shore_line=0.1, snow="#ffffff", snow_line=2.0,
+        water="#2a6a72", ripple=0.04, gloss=0.02,
+        terrace=5, seed=61, hero=dict(yaw=-20, dist=1000, size=1200, height=380),
+        views=[dict(yaw=-25, pitch=3, z=14, lens=28), dict(yaw=140, pitch=3, z=22, lens=24)]),
 }
 
 
@@ -468,11 +485,11 @@ def stratos_land(coll, mat, L, rnd, yaw, sun_yaw):
     d = 26000
     add_terrain("Range hero", coll, mat, -math.sin(yaw) * d, math.cos(yaw) * d,
                 34000, 7000 if not L["terrace"] else 4200, L["seed"], L["terrace"], rnd.uniform(0, 6), res=360)
-    for i in range(38):
+    for i in range(L.get("land_count", 38)):
         a = rnd.uniform(0, math.tau)
         dist = 9000 + (rnd.random() ** 0.7) * 150000
         if abs(((a - yaw + math.pi) % math.tau) - math.pi) < 0.35 and dist < 45000: continue
-        size = rnd.uniform(6000, 30000) * (0.7 + dist / 150000)
+        size = rnd.uniform(6000, 30000) * (0.7 + dist / 150000) * L.get("land_scale", 1.0)
         add_terrain(f"Range {i}", coll, mat, -math.sin(a) * dist, math.cos(a) * dist,
                     size, size * rnd.uniform(0.12, 0.26), L["seed"] * 31 + i, L["terrace"], rnd.uniform(0, 6), res=170)
 

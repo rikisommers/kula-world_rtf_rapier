@@ -18,6 +18,7 @@ export const PANOS = {
   "canyon high": "/sky/bryce-canyon-high.jpg",
   "dawn high": "/sky/bryce-dawn-high.jpg",
   "polar high": "/sky/bryce-polar-high.jpg",
+  "volcanic high": "/sky/bryce-volcanic-high.jpg", // volcanic ancient ocean (#54)
 };
 
 // The Bryce sky each level theme gets (keys of THEMES); others: DEFAULT_PANO
