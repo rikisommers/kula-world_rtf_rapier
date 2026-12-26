@@ -29,6 +29,7 @@ export const THEME_PANOS = {
   moss: "alien high",
   garden: "dawn high", // soft morning
   ice: "polar high", // low polar sun, snowbound peaks
+  volcanic: "volcanic high", // banded mesas, turquoise lagoons (#54)
 };
 export const DEFAULT_PANO = "classic high";
 

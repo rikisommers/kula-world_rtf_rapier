@@ -60,6 +60,17 @@ export const THEMES = {
     ambience: { mood: "icy wind, creaking ice", file: null },
     enemies: [],
   },
+  // Volcanic ancient ocean (#54): a dried sea floor of banded rock, hot mud
+  // pools that spit, a violet sky glowing pink low
+  volcanic: {
+    name: "Volcanic Ocean",
+    sky: { sunPosition: [-0.85, 0.3, 0.16], turbidity: 8, rayleigh: 2.5, mieCoefficient: 0.02 },
+    light: { directional: "#ffe0c8", ambient: "#a890b8", ambientIntensity: 0.9 },
+    blocks: { floor: "z", accent: "u" },
+    music: { mood: "slow, heavy drones, low hand drums", file: null },
+    ambience: { mood: "bubbling mud, hissing vents, distant surf", file: null },
+    enemies: ["zp"],
+  },
 };
 
 // The look of the original test level, kept as it was

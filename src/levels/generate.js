@@ -17,7 +17,7 @@ import { measureLevel, tierOf, tierTarget, MAX_SCORE, HUMAN_PACE, DEFAULT_TIME_L
 
 // What each theme can build with. floor/accent/extra come from THEMES;
 // slippery = the slide block, hazards = the trap blocks it uses (issue #20):
-// x spike strip, p pit trap, b buried mine. Every theme has some.
+// x spike strip, p pit trap, b buried mine, zp mud pool. Every theme has some.
 // breakable = what its breakable walls are built of (#29: the rifle shoots
 // them out): y clay brick, j red brick, a thin ice.
 const KIT = {
@@ -26,6 +26,7 @@ const KIT = {
   "Long Grass": { slippery: null, hazards: ["p", "x"], breakable: "j" },
   Moss: { slippery: "u", hazards: ["x", "p"], breakable: "j" },
   Ice: { slippery: "k", hazards: ["x"], breakable: "a" },
+  "Volcanic Ocean": { slippery: "u", hazards: ["zp"], breakable: "y" },
 };
 const kitOf = (theme) =>
   KIT[theme.name] ?? (theme.name?.startsWith("Overgrown") ? { slippery: null, hazards: ["p", "x"], breakable: "y" } : { slippery: null, hazards: ["x"], breakable: "y" });

@@ -7,6 +7,7 @@ import Pickup from "./Pickup.jsx";
 import HazardSpikes from "./HazardSpikes.jsx";
 import HazardPit from "./HazardPit.jsx";
 import HazardMine from "./HazardMine.jsx";
+import HazardMudPool from "./HazardMudPool.jsx";
 import SupplyDrop from "./SupplyDrop.jsx";
 import Ration from "./Ration.jsx";
 import SpecialGate from "./special/SpecialGate.jsx";
@@ -33,6 +34,7 @@ const FLOOR_MODELS = {
   v: "./block-warp.glb",
   r: "./block-random.glb",
   n: "./block-wood.glb",
+  z: "./block-strata.glb", // layered earth (volcanic ancient ocean, #54)
   h: "./block-grass.glb", // long grass sits on the grass block (blades: LongGrass.jsx)
 };
 Object.values(FLOOR_MODELS).forEach((url) => useGLTF.preload(url));
@@ -127,6 +129,7 @@ export default function BlockCube({
     r: useGLTF(FLOOR_MODELS.r),
     n: useGLTF(FLOOR_MODELS.n),
     h: useGLTF(FLOOR_MODELS.h),
+    z: useGLTF(FLOOR_MODELS.z),
   };
 
 
@@ -253,6 +256,7 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 't': // tarmac (worn road, tar-sealed cracks)
     case 'r': // random (glitch barcode)
     case 'n': // wood (engraved panel)
+    case 'z': // strata: layers of earth (volcanic ancient ocean, #54)
     case 'h': { // long grass (base block; blades are instanced in LongGrass.jsx)
       const h = blockHash(position);
       childElement = (
@@ -297,6 +301,9 @@ const coinMaterial = new THREE.MeshStandardMaterial({ color: '#000' })
     case 'j': // red brick wall   }
     case 'a': // thin ice         }
       childElement = <BreakableBlock material={material} />;
+      break;
+    case 'zp': // hot mud pool sunk in a strata block; spits every few seconds (HazardMudPool.jsx)
+      childElement = <HazardMudPool position={position} />;
       break;
     case 'p': // tilting-floor pit trap; the block itself has the pit cut (HazardPit.jsx)
       childElement = <HazardPit position={position} />;

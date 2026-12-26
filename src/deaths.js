@@ -24,6 +24,7 @@ export const DEATHS = {
   },
   pit: { label: "Fell onto the stakes", damage: 60, blast: 0.45, fire: 0.2, flash: 0.4, smoke: 0.7, debris: 0.5, blood: 1.1, shatter: 0.8, shake: 0.6 },
   mine: { label: "Stepped on a mine", damage: 100, blast: 1, fire: 0.7, flash: 1, smoke: 1, debris: 1, blood: 1.4, shatter: 1, shake: 1 },
+  mud: { label: "Scalded by hot mud", damage: 45, blast: 0.35, fire: 0.6, flash: 0.5, smoke: 0.9, debris: 0.6, blood: 0.9, shatter: 0.7, shake: 0.5 },
   fall: { label: "Fell into the void", damage: 100, blast: 0.6, fire: 0.4, flash: 0.8, smoke: 0.6, debris: 0.4, blood: 0.8, shatter: 1.2, shake: 0.3 },
 };
 export const deathOf = (kind) => DEATHS[kind === "blast" || kind === "mine-click" ? "mine" : kind] ?? DEATHS.spikes;

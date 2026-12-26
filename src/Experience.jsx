@@ -13,6 +13,7 @@ import StageEditor from "./editor/StageEditor.jsx";
 import useEditor from "./editor/editorStore.js";
 import SpecialStage from "./special/SpecialStage.jsx";
 import { SPECIAL_LABELS } from "./special/tracks.js";
+import { MudPoolControls } from "./HazardMudPool.jsx";
 
 // Difficulty of each level (issue #21, measured in levels/index.js), shown in
 // the picker: "Sand: Dune Steps · difficulty 2 (3.4)"
@@ -118,6 +119,7 @@ export default function Experience() {
         <group> 
 
           <Lights />
+          <MudPoolControls />
           {/* the level stays loaded (hidden) during a special stage, so it
               carries on where it left off when the ball comes back */}
           <group visible={!special}>
