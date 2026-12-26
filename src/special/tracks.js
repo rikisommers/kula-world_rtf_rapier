@@ -47,6 +47,7 @@ export const SURFACES = {
   glass: { model: "./block-glass.glb" },
   water: { model: "./block-water.glb" },
   lava: { model: "./block-lava.glb" },
+  strata: { model: "./block-strata.glb" },
 };
 // Downhill pieces: a ramp is a kicker this long before a terrace's drop; a
 // wall is a bank curving up from each edge (a quarter circle of BANK_R,

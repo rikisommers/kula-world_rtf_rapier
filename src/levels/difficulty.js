@@ -31,7 +31,8 @@ const WARP = "v";
 // Hazard materials (issue #20). They only trigger on a block's top face.
 //   x spike strip: passable if you time it (costs a wait, counts as a hazard)
 //   p pit trap, b buried mine: rolling or landing on top kills
-const HAZARDS = { x: "spikes", p: "pit", b: "mine" };
+//   zp mud pool: spits every few seconds, passable if you time it (like x)
+const HAZARDS = { x: "spikes", p: "pit", b: "mine", zp: "mud" };
 const DEADLY = { p: true, b: true };
 export const DEFAULT_TIME_LIMIT = 120;
 

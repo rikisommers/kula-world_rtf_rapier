@@ -68,6 +68,14 @@ export const SKIES = {
     clouds: { cover: 0.08, scale: 0.7, speed: 0.2, lit: "#9fb8d8", shade: "#16243a" },
     horizon: { style: "mountains", far: 0.08, near: 0.05, farColor: "#5d7a9c", nearColor: "#22344d", haze: 0.3, lights: 0 },
   },
+  // Volcanic ancient ocean (#54): violet overhead, pink and peach low, banded mesas
+  volcanic: {
+    zenith: "#2a2a6a", horizon: "#f0c8b8", ground: "#8c5a5a", sharpness: 0.45,
+    sun: { dir: [-0.85, 0.3, 0.16], color: "#ffe0c8", size: 0.03, glow: 0.7 },
+    stars: 0, aurora: 0, auroraLow: "#3dffa0", auroraHigh: "#8a5cff",
+    clouds: { cover: 0.2, scale: 0.9, speed: 0.25, lit: "#f6d8dc", shade: "#8a7aa8" },
+    horizon: { style: "mountains", far: 0.06, near: 0.035, farColor: "#c58e86", nearColor: "#8c5a5a", haze: 0.6, lights: 0 },
+  },
 };
 
 export const HORIZON_STYLES = ["none", "mountains", "dunes", "hills", "city"];

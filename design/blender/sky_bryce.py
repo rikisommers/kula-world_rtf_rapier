@@ -31,6 +31,9 @@ HIGH_SKY = {
     "sunset": [(0.0, "#3a1830"), (0.5, "#ffb050"), (0.508, "#ff7a3c"), (0.53, "#c8407a"), (0.6, "#4a2a7a"), (1.0, "#05051a")],
     "alien": [(0.0, "#2a3a2a"), (0.5, "#d8f0b0"), (0.51, "#8ad8a0"), (0.56, "#1f8a7a"), (0.7, "#0a3a4a"), (1.0, "#020e18")],
     "canyon": [(0.0, "#8a7060"), (0.5, "#e8dcc8"), (0.51, "#a8c8e8"), (0.56, "#3a76d0"), (0.7, "#0a2a8a"), (1.0, "#020a30")],
+    "dawn": [(0.0, "#8a7a8a"), (0.5, "#ffd8c0"), (0.51, "#ffc0b0"), (0.55, "#c8a0d0"), (0.66, "#6a78c0"), (1.0, "#101a4a")],
+    "volcanic": [(0.0, "#5a4a5a"), (0.5, "#f0c8b8"), (0.51, "#e8a8b0"), (0.55, "#a888b8"), (0.66, "#5a5a9a"), (1.0, "#101030")],
+    "polar": [(0.0, "#30405a"), (0.5, "#c8d8f0"), (0.508, "#f0c8d8"), (0.53, "#7088c0"), (0.62, "#1a2a6a"), (1.0, "#02040f")],
 }
 
 
@@ -54,7 +57,17 @@ HIGH_PANO_SIZE = {"alien": (8192, 4096)}  # moss levels use it (#46)
 # rounder; less haze so the land and water keep their colour
 HIGH_TWEAK = {
     "sunset": dict(haze_dist=3800 * 55, clouds=dict(stretch=0.55, cover=0.56)),
-    "alien": dict(clouds=dict(cover=0.53)),  # a little less cloud than 0.5
+    "alien": dict(clouds=dict(cover=0.53)),
+    "dawn": dict(haze_dist=4500 * 42, water="#3a4a8a"),
+    "polar": dict(haze_dist=5000 * 38),
+    "volcanic": dict(haze_dist=5000 * 80, water="#3a8a8a", land_count=90, land_scale=1.7,
+                     clouds=dict(cover=0.6, soft=0.08),
+                     # bold bands like the reference, matte rock
+                     band_m=1200.0, band_vary=2.2, terrace_soft=0.45, rock_rough=0.9, rock_spec=0.15,
+                     # stops spaced unevenly: wide beds next to thin seams
+                     rock=[(0.0, "#5e2a26"), (0.05, "#a0402a"), (0.22, "#d0806e"), (0.26, "#f0e2cc"),
+                           (0.31, "#a89ab8"), (0.47, "#7a5478"), (0.5, "#5a8a88"), (0.53, "#b0a0b8"),
+                           (0.71, "#b84a30"), (0.75, "#d0a060"), (0.9, "#eadcc6"), (1.0, "#8a5a70")]),  # a little less cloud than 0.5
     "canyon": dict(haze_dist=6500 * 50, water="#0a3a5a", gloss=0.01, clouds=dict(stretch=0.45, cover=0.57, soft=0.12)),
 }
 
@@ -107,6 +120,44 @@ LOOKS = {
         water="#0a2a3a", ripple=0.03, gloss=0.015,
         terrace=6, seed=5, hero=dict(yaw=-15, dist=900, size=1100, height=330),
         views=[dict(yaw=-15, pitch=4, z=12, lens=28), dict(yaw=120, pitch=3, z=20, lens=24)]),
+    # Dawn (garden): soft low morning sun, peach and lilac, green islands, pink-lit puffs
+    "dawn": dict(
+        sky=[(0.0, "#8a7a8a"), (0.5, "#ffd8c0"), (0.53, "#ffc0b0"), (0.6, "#c8a0d0"), (0.75, "#7a88c8"), (1.0, "#3a4a9a")],
+        haze="#ffd8c0", haze_dist=4500,
+        sun=(0.55, 0.8, 0.14), sun_color="#ffe0c0", sun_power=3.4, disc=1.1, halo=1.0,
+        ambient="#9a8ab0", amb=0.45,
+        clouds=dict(height=1300, scale=1500, cover=0.52, lit="#ffe0d8", shade="#a88ab8", stretch=1.0, soft=0.1),
+        rock=[(0.0, "#5a4a50"), (0.4, "#9a8080"), (0.65, "#c8a8a0"), (1.0, "#e8d0c8")],
+        strata=5.0, shore="#5a8a3a", shore_line=0.42, snow="#fff4f0", snow_line=0.86,
+        water="#2a3a6a", ripple=0.05, gloss=0.025,
+        terrace=0, seed=41, hero=dict(yaw=-30, dist=1100, size=1300, height=420),
+        views=[dict(yaw=-35, pitch=3, z=16, lens=28), dict(yaw=150, pitch=3, z=24, lens=24)]),
+    # Polar (ice): the sun just over the horizon, a near-black sky, peaks deep in snow
+    "polar": dict(
+        sky=[(0.0, "#30405a"), (0.5, "#c8d8f0"), (0.515, "#f0c8d8"), (0.56, "#7088c0"), (0.7, "#1a2a6a"), (1.0, "#040820")],
+        haze="#c8d8f0", haze_dist=5000,
+        sun=(-0.3, 1.0, 0.05), sun_color="#ffe8e0", sun_power=2.6, disc=1.0, halo=0.8,
+        ambient="#6a80b0", amb=0.55,
+        clouds=dict(height=1500, scale=2000, cover=0.58, lit="#e8f0ff", shade="#5a6a9a", stretch=0.7, soft=0.08),
+        rock=[(0.0, "#1a2030"), (0.4, "#3a4a60"), (0.7, "#6a7a90"), (1.0, "#a8b8c8")],
+        strata=6.0, shore="#d8e4f0", shore_line=0.05, snow="#f4f8ff", snow_line=0.22,
+        water="#050a1a", ripple=0.04, gloss=0.015,
+        terrace=0, seed=53, hero=dict(yaw=20, dist=1000, size=1300, height=620),
+        views=[dict(yaw=15, pitch=3, z=16, lens=28), dict(yaw=-160, pitch=3, z=24, lens=24)]),
+    # Volcanic ancient ocean (#54): terraced mesas banded like the strata block,
+    # teal mineral flats where the old sea dried, a violet sky glowing pink low
+    "volcanic": dict(
+        sky=[(0.0, "#5a4a5a"), (0.5, "#f0c8b8"), (0.53, "#e8a8b0"), (0.6, "#a888b8"), (0.75, "#6a6aa8"), (1.0, "#2a2a6a")],
+        haze="#f0c8b8", haze_dist=5000,
+        sun=(-0.85, 0.3, 0.16), sun_color="#ffe0c8", sun_power=3.6, disc=1.1, halo=1.0,
+        ambient="#9a88b0", amb=0.45,
+        clouds=dict(height=1500, scale=1600, cover=0.5, lit="#f6d8dc", shade="#8a7aa8", stretch=1.0, soft=0.1),
+        rock=[(0.0, "#6e3a34"), (0.18, "#a5503b"), (0.32, "#c58e86"), (0.46, "#e9dccb"), (0.58, "#b7aab8"),
+              (0.7, "#8c6e86"), (0.82, "#a5503b"), (0.92, "#c69a5c"), (1.0, "#e9dccb")],
+        strata=16.0, shore="#7ab8b0", shore_line=0.1, snow="#ffffff", snow_line=2.0,
+        water="#2a6a72", ripple=0.04, gloss=0.02,
+        terrace=5, seed=61, hero=dict(yaw=-20, dist=1000, size=1200, height=380),
+        views=[dict(yaw=-25, pitch=3, z=14, lens=28), dict(yaw=140, pitch=3, z=22, lens=24)]),
 }
 
 
@@ -238,6 +289,9 @@ def build_world(name, L):
 
 
 # ------------------------------------------------------------------ terrain
+TERRACE_SOFT = 0.12  # width of each terrace's riser (0..1 of a step); build() sets it per look
+
+
 def heightfield(seed, size, height, terrace, res=240):
     rnd = random.Random(seed)
     off = Vector((rnd.uniform(-500, 500), rnd.uniform(-500, 500), rnd.uniform(-500, 500)))
@@ -261,23 +315,16 @@ def heightfield(seed, size, height, terrace, res=240):
         if terrace:
             t = h * terrace
             f = math.floor(t)
-            h = (f + min(1.0, max(0.0, (t - f - 0.72) / 0.12))) / terrace
+            k = TERRACE_SOFT
+            h = (f + min(1.0, max(0.0, (t - f - (0.84 - k)) / k))) / terrace
         verts.append(((i / (res - 1) - 0.5) * size, (j / (res - 1) - 0.5) * size, h * height * 1.08 - height * 0.08))
     faces = [(j * res + i, j * res + i + 1, (j + 1) * res + i + 1, (j + 1) * res + i)
              for j in range(res - 1) for i in range(res - 1)]
     return verts, faces
 
 
-def terrain_material(name, L):
-    m, g = new_mat(name)
-    tc = g.add("ShaderNodeTexCoord")
-    sep = g.add("ShaderNodeSeparateXYZ"); g.link(tc.outputs["Generated"], sep.inputs[0])
-    z = sep.outputs["Z"]
-    wave = g.add("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Z", Scale=L["strata"],
-                 Distortion=3.0, Detail=3.0, **{"Detail Scale": 1.5})
-    g.link(tc.outputs["Generated"], wave.inputs["Vector"])
-    strata = g.m("ADD", g.m("MULTIPLY", wave.outputs["Fac"], 0.3), g.m("MULTIPLY", z, 0.7))
-    col = g.ramp(strata, L["rock"])
+def elevation_rest(g, tc, z, col, L, m):
+    """Shore, snow, bump and the surface, on top of the rock colour."""
     geo = g.add("ShaderNodeNewGeometry")
     nz = g.add("ShaderNodeSeparateXYZ"); g.link(geo.outputs["Normal"], nz.inputs[0])
     nzz = nz.outputs["Z"]
@@ -293,10 +340,58 @@ def terrain_material(name, L):
     g.link(tc.outputs["Generated"], bn.inputs["Vector"])
     bump = g.add("ShaderNodeBump", Strength=0.55, Distance=2.0)
     g.link(bn.outputs["Fac"], bump.inputs["Height"])
-    p = g.add("ShaderNodeBsdfPrincipled", Roughness=0.38, **{"Specular IOR Level": 0.6})
+    p = g.add("ShaderNodeBsdfPrincipled", Roughness=L.get("rock_rough", 0.38),
+              **{"Specular IOR Level": L.get("rock_spec", 0.6)})
     g.link(col, p.inputs["Base Color"]); g.link(bump.outputs[0], p.inputs["Normal"])
     hazed(g, p.outputs[0], L)
     return m
+
+
+def terrain_material(name, L):
+    m, g = new_mat(name)
+    tc = g.add("ShaderNodeTexCoord")
+    sep = g.add("ShaderNodeSeparateXYZ"); g.link(tc.outputs["Generated"], sep.inputs[0])
+    z = sep.outputs["Z"]
+    wave = g.add("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Z", Scale=L["strata"],
+                 Distortion=L.get("strata_distort", 3.0), Detail=3.0, **{"Detail Scale": 1.5})
+    sw = L.get("strata_swirl", 0.0)
+    if L.get("band_m"):
+        # layers by absolute elevation, the same across every terrain: the
+        # ground's own relief cuts through them (a little wobble so the lines
+        # aren't ruler-straight)
+        geo0 = g.add("ShaderNodeNewGeometry")
+        ps = g.add("ShaderNodeSeparateXYZ"); g.link(geo0.outputs["Position"], ps.inputs[0])
+        wob = g.add("ShaderNodeTexNoise", Scale=1.0 / 4000.0, Detail=3.0)
+        g.link(geo0.outputs["Position"], wob.inputs["Vector"])
+        e = g.m("ADD", g.m("DIVIDE", ps.outputs["Z"], L["band_m"]), g.m("MULTIPLY", wob.outputs["Fac"], 0.35))
+        bv = L.get("band_vary", 0.0)
+        if bv:
+            # vary layer thickness with height only (noise of z alone), so
+            # beds stay level across every mesa but run thin and thick
+            cz0 = g.add("ShaderNodeCombineXYZ")
+            g.link(g.m("DIVIDE", ps.outputs["Z"], L["band_m"] * 3.0), cz0.inputs["Z"])
+            vn = g.add("ShaderNodeTexNoise", Scale=1.0, Detail=4.0, Roughness=0.65)
+            g.link(cz0.outputs[0], vn.inputs["Vector"])
+            e = g.m("ADD", e, g.m("MULTIPLY", vn.outputs["Fac"], bv))
+        band = g.m("FRACT", e)
+        col = g.ramp(band, L["rock"])
+        g.link(tc.outputs["Generated"], wave.inputs["Vector"])
+        return elevation_rest(g, tc, z, col, L, m)
+    if sw:
+        # bend the bands with a broad noise field, so flat ground shows
+        # swirling contour stripes where it cuts across the layers
+        bn = g.add("ShaderNodeTexNoise", Scale=2.5, Detail=3.0, Roughness=0.5)
+        g.link(tc.outputs["Generated"], bn.inputs["Vector"])
+        zw = g.m("ADD", z, g.m("MULTIPLY", bn.outputs["Fac"], sw))
+        cz = g.add("ShaderNodeCombineXYZ"); g.link(zw, cz.inputs["Z"])
+        g.link(cz.outputs[0], wave.inputs["Vector"])
+    else:
+        g.link(tc.outputs["Generated"], wave.inputs["Vector"])
+    # strata_mix: how much the bands (vs height) pick the rock colour
+    sm = L.get("strata_mix", 0.3)
+    strata = g.m("ADD", g.m("MULTIPLY", wave.outputs["Fac"], sm), g.m("MULTIPLY", z, 1 - sm))
+    col = g.ramp(strata, L["rock"])
+    return elevation_rest(g, tc, z, col, L, m)
 
 
 def add_terrain(name, coll, mat, x, y, size, height, seed, terrace, rot, res=240):
@@ -380,7 +475,9 @@ def camera(scene, coll, name, yaw, pitch, z, lens, pano=False):
 
 
 def build(key, L):
+    global TERRACE_SOFT
     if ALT: L = stratos(key, L)
+    TERRACE_SOFT = L.get("terrace_soft", 0.12)
     L = dict(L, _name=key)
     name = "Bryce " + key + (" high" if ALT else "")
     old = bpy.data.scenes.get(name)
@@ -440,11 +537,11 @@ def stratos_land(coll, mat, L, rnd, yaw, sun_yaw):
     d = 26000
     add_terrain("Range hero", coll, mat, -math.sin(yaw) * d, math.cos(yaw) * d,
                 34000, 7000 if not L["terrace"] else 4200, L["seed"], L["terrace"], rnd.uniform(0, 6), res=360)
-    for i in range(38):
+    for i in range(L.get("land_count", 38)):
         a = rnd.uniform(0, math.tau)
         dist = 9000 + (rnd.random() ** 0.7) * 150000
         if abs(((a - yaw + math.pi) % math.tau) - math.pi) < 0.35 and dist < 45000: continue
-        size = rnd.uniform(6000, 30000) * (0.7 + dist / 150000)
+        size = rnd.uniform(6000, 30000) * (0.7 + dist / 150000) * L.get("land_scale", 1.0)
         add_terrain(f"Range {i}", coll, mat, -math.sin(a) * dist, math.cos(a) * dist,
                     size, size * rnd.uniform(0.12, 0.26), L["seed"] * 31 + i, L["terrace"], rnd.uniform(0, 6), res=170)
 

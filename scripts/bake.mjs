@@ -2,7 +2,10 @@
 // doesn't generate them on load: node scripts/bake.mjs
 // Change a seed here to get a different layout; edit them further in the
 // in-game level editor.
+// node scripts/bake.mjs <id> re-bakes just that level and keeps the others as
+// they are in baked.js (so editor tweaks to them survive).
 import { writeFileSync } from "node:fs";
+import BAKED from "../src/levels/baked.js";
 import { THEMES } from "../src/levels/themes.js";
 import { generateLevel } from "../src/levels/generate.js";
 
@@ -19,14 +22,18 @@ const LEVELS = [
   { id: "hangingCourts", name: "Tarmac: Hanging Courts", theme: "tarmac", tier: 5, seed: 3 },
   { id: "sunkenTemple", name: "Moss: Sunken Temple", theme: "moss", tier: 6, seed: 2 },
   { id: "monument", name: "Sand: The Monument", theme: "sand", tier: 7, seed: 2 },
+  { id: "mudTerraces", name: "Volcanic: Mud Pool Terraces", theme: "volcanic", tier: 4, seed: 1 },
 ];
 
 // hard levels stay compact: hard through jumps, traps and portals, not size
 const MAX_BLOCKS = 300;
 const MIN_COINS = 6;
-const TRAPS = ["x", "p", "b"]; // spike strip, pit trap, buried mine
+const TRAPS = ["x", "p", "b", "zp"]; // spike strip, pit trap, buried mine, mud pool
 
+const only = process.argv[2];
 const out = LEVELS.map((l) => {
+  const kept = only && l.id !== only && BAKED.find((b) => b.id === l.id);
+  if (kept) return kept;
   for (let seed = l.seed; seed < l.seed + 100; seed++) {
     // compact, nowhere you can get stuck (alive but unable to finish), at
     // least one trap block (issue #20) and some coins to collect

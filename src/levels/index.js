@@ -9,7 +9,8 @@ import BAKED_LEVELS from "./baked.js";
 // Trap test (issue #20): a tarmac road with two spike strips (time them or
 // jump them), then a grass field with tilting-floor pits to roll round or
 // jump. Pits tip from whichever edge the ball rolls in over. Then sand with
-// buried mines: spot the disturbed patches and go round or jump.
+// buried mines: spot the disturbed patches and go round or jump. Last, strata
+// with hot mud pools (#54): cross between spits.
 const traps = level({
   blocks: [
     box([-1, 1], [-1, -1], [1, -1], "t"), // start
@@ -30,9 +31,13 @@ const traps = level({
     cube(-1, -1, -20, "b"),
     cube(0, -1, -20, "b"),
     cube(2, -1, -20, "b"),
+    box([-2, 2], [-1, -1], [-22, -26], "z"), // strata: mud pools
+    cube(0, -1, -23, "zp"),
+    cube(-1, -1, -25, "zp"),
+    cube(1, -1, -25, "zp"),
   ],
   coins: [[0, -1, -4], [0, -1, -7], [0, -1, -13], [-3, -1, -14], [3, -1, -15], [1, -1, -19]],
-  end: [0, -1, -22],
+  end: [0, -1, -27],
 });
 
 // Special stages test (issue #42): a short road with a gate either side,
